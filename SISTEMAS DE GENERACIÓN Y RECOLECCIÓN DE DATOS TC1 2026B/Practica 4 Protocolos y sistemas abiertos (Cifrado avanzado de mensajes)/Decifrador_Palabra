@@ -1,0 +1,118 @@
+// ===== CONFIGURACION DECIFRADOR =====
+const char CLAVE[] = "0x5A";     // ¡La misma clave que al cifrar!
+const int  LARGO_CLAVE = sizeof(CLAVE) - 1;
+const int  MAX_BYTES = 64;        // Maximo de bytes cifrados
+
+byte bytesCifrados[MAX_BYTES];
+int  numBytes = 0;
+
+// Buffer para ir armando cada byte HEX (2 caracteres)
+char hexBuffer[3];
+int  hexIndice = 0;
+bool esperandoEspacio = false;
+
+void setup() {
+  Serial.begin(9600);
+  Serial.println("=== DESCIFRADOR XOR DE MENSAJES ===");
+  Serial.print("Clave: ");
+  Serial.println(CLAVE);
+  Serial.println("Ingresa el mensaje cifrado en HEX");
+  Serial.println("(ejemplo: 1B 2D 20 2B) y presiona Enter:");
+}
+
+void loop() {
+  while (Serial.available() > 0) {
+    char c = Serial.read();
+
+    if (c == '\n' || c == '\r') {
+      // Fin de la linea: procesar si hay algo pendiente
+      if (hexIndice == 2) {
+        agregarByteHex();
+      }
+      if (numBytes > 0) {
+        descifrarMensaje();
+      }
+      // reset
+      numBytes = 0;
+      hexIndice = 0;
+      return;
+    }
+
+    if (c == ' ' || c == ',' || c == '-') {
+      if (hexIndice == 2) {
+        agregarByteHex();
+      } else if (hexIndice == 1) {
+        Serial.println("Error: HEX incompleto (falta un digito)");
+        hexIndice = 0;
+      }
+      continue;
+    }
+
+    // Acumular caracteres HEX
+    if (isHexadecimalDigit(c)) {
+      if (hexIndice < 2) {
+        hexBuffer[hexIndice++] = c;
+        if (hexIndice == 2) {
+          agregarByteHex();
+        }
+      } else {
+        Serial.println("Error: demasiados digitos HEX seguidos");
+        hexIndice = 0;
+      }
+    } else {
+      Serial.print("Caracter ignorado: ");
+      Serial.println(c);
+    }
+  }
+}
+
+void agregarByteHex() {
+  hexBuffer[2] = '\0';
+  byte valor = (byte)strtol(hexBuffer, NULL, 16);
+  if (numBytes < MAX_BYTES) {
+    bytesCifrados[numBytes++] = valor;
+  } else {
+    Serial.println("Error: demasiados bytes");
+  }
+  hexIndice = 0;
+}
+
+void descifrarMensaje() {
+  Serial.println("--------------------------------");
+  Serial.print("Bytes cifrados:   ");
+  for (int i = 0; i < numBytes; i++) {
+    if (bytesCifrados[i] < 0x10) Serial.print("0");
+    Serial.print(bytesCifrados[i], HEX);
+    Serial.print(" ");
+  }
+  Serial.println();
+
+  Serial.print("Bits cifrados:    ");
+  for (int i = 0; i < numBytes; i++) {
+    imprimirBinario(bytesCifrados[i]);
+    Serial.print(" ");
+  }
+  Serial.println();
+
+  // ---- Descifrado ----
+  Serial.print("Bits descifrados: ");
+  char mensaje[MAX_BYTES + 1];
+  for (int i = 0; i < numBytes; i++) {
+    byte descifrado = bytesCifrados[i] ^ (byte)CLAVE[i % LARGO_CLAVE];
+    mensaje[i] = (char)descifrado;
+    imprimirBinario(descifrado);
+    Serial.print(" ");
+  }
+  Serial.println();
+  mensaje[numBytes] = '\0';
+
+  Serial.print("Mensaje descifrado: ");
+  Serial.println(mensaje);
+  Serial.println("--------------------------------");
+}
+
+void imprimirBinario(byte valor) {
+  for (int i = 7; i >= 0; i--) {
+    Serial.print((valor >> i) & 1);
+  }
+}
