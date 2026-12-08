@@ -1,0 +1,285 @@
+#include <SoftwareSerial.h>
+
+// ===== CONFIGURACION =====
+SoftwareSerial link(10, 11);   // RX=10, TX=11  <-> otro Arduino
+
+const char CLAVE[] = "CLAVE";
+const int  LARGO_CLAVE = sizeof(CLAVE) - 1;
+const int  MAX_MSG = 64;
+
+// Flag global para activar/desactivar el debug
+const bool DEBUG_PROCESO = true;
+
+// --- Buffers ---
+char msgPC[MAX_MSG];
+int  idxPC = 0;
+
+char msgCifrado[MAX_MSG];
+int  idxCifrado = 0;
+
+void setup() {
+  Serial.begin(9600);
+  link.begin(9600);
+
+  Serial.println("=== CHAT CIFRADO XOR (con traza) ===");
+  Serial.print("Clave: ");
+  Serial.println(CLAVE);
+  Serial.println("Escribe un mensaje y presiona Enter.");
+  Serial.println("------------------------------------");
+}
+
+void loop() {
+  leerPC();
+  leerLink();
+}
+
+// ============================================================
+//  ENVIO
+// ============================================================
+void leerPC() {
+  while (Serial.available() > 0) {
+    char c = Serial.read();
+
+    if (c == '\n' || c == '\r') {
+      if (idxPC > 0) {
+        msgPC[idxPC] = '\0';
+        enviarCifrado(msgPC, idxPC);
+        idxPC = 0;
+      }
+      return;
+    }
+
+    if (idxPC < MAX_MSG - 1) {
+      msgPC[idxPC++] = c;
+    }
+  }
+}
+
+void enviarCifrado(char *msg, int len) {
+  // ---------- TRAZA DE ENVIO ----------
+  if (DEBUG_PROCESO) mostrarProcesoEnvio(msg, len);
+
+  // ---------- ENVIO REAL ----------
+  link.print('<');
+  for (int i = 0; i < len; i++) {
+    byte cifrado = (byte)msg[i] ^ (byte)CLAVE[i % LARGO_CLAVE];
+    if (cifrado < 0x10) link.print('0');
+    link.print(cifrado, HEX);
+  }
+  link.print('\n');
+
+  if (DEBUG_PROCESO) {
+    Serial.println("  → Enviado por link ✓");
+    Serial.println("====================================");
+  }
+}
+
+void mostrarProcesoEnvio(char *msg, int len) {
+  Serial.println("====================================");
+  Serial.println("[ENVIO]");
+
+  // 1) Mensaje original
+  Serial.print("  Mensaje original : ");
+  Serial.println(msg);
+  Serial.print("  Longitud         : ");
+  Serial.print(len);
+  Serial.println(" caracteres");
+
+  // 2) ASCII
+  Serial.print("  ASCII            : ");
+  for (int i = 0; i < len; i++) {
+    Serial.print((int)(byte)msg[i]);
+    Serial.print(" ");
+  }
+  Serial.println();
+
+  // 3) Bits originales
+  Serial.print("  Bits originales  : ");
+  for (int i = 0; i < len; i++) {
+    imprimirBinario((byte)msg[i]);
+    Serial.print(" ");
+  }
+  Serial.println();
+
+  // 4) Clave aplicada (repetida hasta cubrir el mensaje)
+  Serial.print("  Clave aplicada   : ");
+  for (int i = 0; i < len; i++) {
+    Serial.print((char)CLAVE[i % LARGO_CLAVE]);
+    Serial.print(" ");
+  }
+  Serial.println();
+  Serial.print("  Clave (ASCII)    : ");
+  for (int i = 0; i < len; i++) {
+    Serial.print((int)(byte)CLAVE[i % LARGO_CLAVE]);
+    Serial.print(" ");
+  }
+  Serial.println();
+
+  // 5) XOR paso a paso
+  Serial.print("  XOR (char ^ key) : ");
+  for (int i = 0; i < len; i++) {
+    byte cifrado = (byte)msg[i] ^ (byte)CLAVE[i % LARGO_CLAVE];
+    Serial.print((int)cifrado);
+    Serial.print(" ");
+  }
+  Serial.println();
+
+  // 6) Bits cifrados
+  Serial.print("  Bits cifrados    : ");
+  for (int i = 0; i < len; i++) {
+    byte cifrado = (byte)msg[i] ^ (byte)CLAVE[i % LARGO_CLAVE];
+    imprimirBinario(cifrado);
+    Serial.print(" ");
+  }
+  Serial.println();
+
+  // 7) HEX que viaja por el cable
+  Serial.print("  HEX a enviar     : ");
+  for (int i = 0; i < len; i++) {
+    byte cifrado = (byte)msg[i] ^ (byte)CLAVE[i % LARGO_CLAVE];
+    if (cifrado < 0x10) Serial.print('0');
+    Serial.print(cifrado, HEX);
+  }
+  Serial.println();
+
+  // 8) Vista "como letras" del cifrado (para inspección visual)
+  Serial.print("  Cifrado (letras) : ");
+  for (int i = 0; i < len; i++) {
+    byte cifrado = (byte)msg[i] ^ (byte)CLAVE[i % LARGO_CLAVE];
+    if (cifrado >= 32 && cifrado <= 126) {
+      Serial.write(cifrado);
+    } else {
+      Serial.print('.');
+    }
+  }
+  Serial.println();
+}
+
+// ============================================================
+//  RECEPCION
+// ============================================================
+void leerLink() {
+  while (link.available() > 0) {
+    char c = link.read();
+
+    if (c == '\n' || c == '\r') {
+      if (idxCifrado > 0) {
+        msgCifrado[idxCifrado] = '\0';
+        procesarRecibido(msgCifrado, idxCifrado);
+        idxCifrado = 0;
+      }
+      return;
+    }
+
+    if (c == '<') {
+      idxCifrado = 0;
+      return;
+    }
+
+    if (isHexadecimalDigit(c)) {
+      if (idxCifrado < MAX_MSG - 1) {
+        msgCifrado[idxCifrado++] = c;
+      }
+    }
+  }
+}
+
+void procesarRecibido(char *hex, int lenHex) {
+  if (lenHex % 2 != 0) {
+    Serial.println("[ERROR] HEX impar, mensaje descartado.");
+    return;
+  }
+
+  int numBytes = lenHex / 2;
+  if (numBytes > MAX_MSG) return;
+
+  // ---------- TRAZA DE RECEPCION ----------
+  if (DEBUG_PROCESO) mostrarProcesoRecepcion(hex, numBytes);
+
+  // ---------- DESCIFRADO ----------
+  char mensaje[MAX_MSG + 1];
+  char hexByte[3];
+  hexByte[2] = '\0';
+
+  for (int i = 0; i < numBytes; i++) {
+    hexByte[0] = hex[i * 2];
+    hexByte[1] = hex[i * 2 + 1];
+    byte cifrado = (byte)strtol(hexByte, NULL, 16);
+    byte descifrado = cifrado ^ (byte)CLAVE[i % LARGO_CLAVE];
+    mensaje[i] = (char)descifrado;
+  }
+  mensaje[numBytes] = '\0';
+
+  Serial.print("  → Mensaje final  : ");
+  Serial.println(mensaje);
+  Serial.println("====================================");
+}
+
+void mostrarProcesoRecepcion(char *hex, int numBytes) {
+  Serial.println("====================================");
+  Serial.println("[RECEPCION]");
+
+  // 1) HEX crudo recibido
+  Serial.print("  HEX recibido     : ");
+  Serial.println(hex);
+
+  // 2) Bytes
+  Serial.print("  Bytes            : ");
+  for (int i = 0; i < numBytes; i++) {
+    char hexByte[3] = { hex[i*2], hex[i*2+1], '\0' };
+    byte b = (byte)strtol(hexByte, NULL, 16);
+    if (b < 0x10) Serial.print('0');
+    Serial.print(b, HEX);
+    Serial.print(" ");
+  }
+  Serial.println();
+
+  // 3) Bits cifrados
+  Serial.print("  Bits cifrados    : ");
+  for (int i = 0; i < numBytes; i++) {
+    char hexByte[3] = { hex[i*2], hex[i*2+1], '\0' };
+    byte b = (byte)strtol(hexByte, NULL, 16);
+    imprimirBinario(b);
+    Serial.print(" ");
+  }
+  Serial.println();
+
+  // 4) Clave aplicada
+  Serial.print("  Clave aplicada   : ");
+  for (int i = 0; i < numBytes; i++) {
+    Serial.print((char)CLAVE[i % LARGO_CLAVE]);
+    Serial.print(" ");
+  }
+  Serial.println();
+
+  // 5) XOR paso a paso
+  Serial.print("  XOR (decifrado)  : ");
+  for (int i = 0; i < numBytes; i++) {
+    char hexByte[3] = { hex[i*2], hex[i*2+1], '\0' };
+    byte b = (byte)strtol(hexByte, NULL, 16);
+    byte d = b ^ (byte)CLAVE[i % LARGO_CLAVE];
+    Serial.print((int)d);
+    Serial.print(" ");
+  }
+  Serial.println();
+
+  // 6) Bits descifrados
+  Serial.print("  Bits descifrados : ");
+  for (int i = 0; i < numBytes; i++) {
+    char hexByte[3] = { hex[i*2], hex[i*2+1], '\0' };
+    byte b = (byte)strtol(hexByte, NULL, 16);
+    byte d = b ^ (byte)CLAVE[i % LARGO_CLAVE];
+    imprimirBinario(d);
+    Serial.print(" ");
+  }
+  Serial.println();
+}
+
+// ============================================================
+//  UTILIDAD
+// ============================================================
+void imprimirBinario(byte valor) {
+  for (int i = 7; i >= 0; i--) {
+    Serial.print((valor >> i) & 1);
+  }
+}
