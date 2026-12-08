@@ -1,0 +1,84 @@
+const byte CLAVE = 0x5A;  // ¡Debe ser la misma que al cifrar!
+
+// Buffer para ir acumulando los bits que llegan por Serial
+char bufferBits[9];
+int  indice = 0;
+
+void setup() {
+  Serial.begin(9600);
+  Serial.println("=== DESCIFRADOR XOR ===");
+  Serial.print("Clave XOR usada: 0x");
+  Serial.print(CLAVE, HEX);
+  Serial.print(" = ");
+  imprimirBinario(CLAVE);
+  Serial.println();
+  Serial.println("Ingresa 8 bits (1s y 0s) y presiona Enter:");
+}
+
+void loop() {
+  while (Serial.available() > 0) {
+    char c = Serial.read();
+
+    if (c == '\n' || c == '\r') {
+      if (indice == 8) {
+        procesarBits();
+      } else if (indice > 0) {
+        Serial.print("Error: debes ingresar exactamente 8 bits (recibi ");
+        Serial.print(indice);
+        Serial.println(")");
+      }
+      indice = 0;
+      return;
+    }
+
+    if (c == '0' || c == '1') {
+      if (indice < 8) {
+        bufferBits[indice++] = c;
+      } else {
+        Serial.println("Error: demasiados bits (maximo 8)");
+        indice = 0;
+        return;
+      }
+    } else {
+      Serial.print("Caracter ignorado: ");
+      Serial.println(c);
+    }
+  }
+}
+
+void procesarBits() {
+  bufferBits[8] = '\0';
+
+  // 1) Convertir la cadena de bits a un byte
+  byte cifrado = 0;
+  for (int i = 0; i < 8; i++) {
+    cifrado = (cifrado << 1) | (bufferBits[i] - '0');
+  }
+
+  // 2) Descifrar con XOR (misma clave)
+  char original = (char)(cifrado ^ CLAVE);
+
+  Serial.print("Bits ingresados: ");
+  Serial.println(bufferBits);
+  Serial.print("Valor cifrado:   ");
+  Serial.print(cifrado);
+  Serial.print("  -> binario: ");
+  imprimirBinario(cifrado);
+  Serial.println();
+
+  Serial.print("Descifrado XOR:  ");
+  Serial.print((int)original);
+  Serial.print("  -> binario: ");
+  imprimirBinario((byte)original);
+  Serial.println();
+
+  Serial.print("Letra original:  ");
+  Serial.println(original);
+  Serial.println("------------------------");
+}
+
+void imprimirBinario(byte valor) {
+  for (int i = 7; i >= 0; i--) {
+    Serial.print((valor >> i) & 1);
+  }
+}
