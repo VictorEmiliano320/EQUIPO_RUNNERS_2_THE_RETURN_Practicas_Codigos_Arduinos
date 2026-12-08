@@ -1,0 +1,385 @@
+// ============================================================
+// PERCEPTRON SIMPLE PARA CLASIFICAR ANEMIA
+// Dataset incorporado desde Anemia.xlsx.
+// Columnas: Edad, Energia, Frecuencia, Antecedentes, Anemia
+// 0 = no anemia; 1 = anemia presente.
+// Nota: usa solo filas completas del archivo proporcionado.
+// ============================================================
+
+#include <avr/pgmspace.h>
+#include <stdint.h>
+#include <math.h>
+
+const int N = 193;
+const int EPOCAS_MAX = 500;
+const float alpha = 0.01f;
+
+const float MU_EDAD = 35.05181347;
+const float MU_ENERGIA = 5.77720207;
+const float MU_FC = 86.32124352;
+const float MU_ANT = 0.44041451;
+const float SD_EDAD = 11.96875939;
+const float SD_ENERGIA = 1.66247785;
+const float SD_FC = 9.20297398;
+const float SD_ANT = 0.49643687;
+
+// Cada fila contiene: Edad, Energia, Frecuencia, Antecedentes, Etiqueta
+const int16_t datos[N][5] PROGMEM = {
+  {25, 8, 72, 0, 0},
+  {34, 7, 75, 0, 0},
+  {19, 5, 88, 1, 1},
+  {42, 6, 82, 0, 0},
+  {55, 4, 95, 1, 1},
+  {28, 9, 70, 0, 0},
+  {31, 6, 85, 0, 0},
+  {47, 5, 92, 1, 1},
+  {22, 7, 78, 0, 0},
+  {39, 6, 80, 0, 0},
+  {18, 4, 96, 1, 1},
+  {53, 3, 98, 1, 1},
+  {27, 8, 74, 0, 0},
+  {36, 7, 76, 0, 0},
+  {44, 5, 90, 1, 1},
+  {21, 6, 83, 0, 0},
+  {32, 7, 79, 0, 0},
+  {48, 4, 97, 1, 1},
+  {29, 8, 73, 0, 0},
+  {37, 6, 81, 0, 0},
+  {20, 5, 89, 1, 1},
+  {50, 3, 99, 1, 1},
+  {26, 9, 71, 0, 0},
+  {35, 7, 77, 0, 0},
+  {43, 6, 84, 0, 0},
+  {19, 4, 95, 1, 1},
+  {52, 3, 100, 1, 1},
+  {28, 8, 75, 0, 0},
+  {33, 7, 78, 0, 0},
+  {46, 5, 91, 1, 1},
+  {22, 6, 82, 0, 0},
+  {40, 7, 80, 0, 0},
+  {17, 4, 97, 1, 1},
+  {54, 3, 101, 1, 1},
+  {27, 9, 72, 0, 0},
+  {36, 6, 85, 0, 0},
+  {45, 5, 93, 1, 1},
+  {21, 7, 79, 0, 0},
+  {31, 6, 83, 0, 0},
+  {49, 4, 98, 1, 1},
+  {23, 8, 74, 0, 0},
+  {38, 7, 77, 0, 0},
+  {44, 5, 92, 1, 1},
+  {20, 6, 84, 0, 0},
+  {30, 7, 81, 0, 0},
+  {51, 4, 99, 1, 1},
+  {18, 5, 96, 1, 1},
+  {55, 3, 102, 1, 1},
+  {29, 9, 73, 0, 0},
+  {37, 6, 82, 0, 0},
+  {46, 5, 90, 1, 1},
+  {22, 7, 78, 0, 0},
+  {41, 6, 83, 0, 0},
+  {50, 4, 97, 1, 1},
+  {19, 5, 94, 1, 1},
+  {53, 3, 100, 1, 1},
+  {28, 8, 75, 0, 0},
+  {34, 7, 79, 0, 0},
+  {47, 5, 91, 1, 1},
+  {21, 6, 82, 0, 0},
+  {39, 7, 80, 0, 0},
+  {18, 4, 95, 1, 1},
+  {52, 3, 99, 1, 1},
+  {27, 9, 72, 0, 0},
+  {35, 6, 84, 0, 0},
+  {45, 5, 92, 1, 1},
+  {20, 7, 79, 0, 0},
+  {31, 6, 83, 0, 0},
+  {49, 4, 98, 1, 1},
+  {23, 8, 74, 0, 0},
+  {38, 7, 77, 0, 0},
+  {44, 5, 90, 1, 1},
+  {19, 6, 85, 0, 0},
+  {30, 7, 81, 0, 0},
+  {51, 4, 99, 1, 1},
+  {18, 5, 96, 1, 1},
+  {55, 3, 102, 1, 1},
+  {29, 9, 73, 0, 0},
+  {37, 6, 82, 0, 0},
+  {46, 5, 91, 1, 1},
+  {22, 7, 78, 0, 0},
+  {41, 6, 83, 0, 0},
+  {50, 4, 97, 1, 1},
+  {19, 5, 94, 1, 1},
+  {53, 3, 100, 1, 1},
+  {28, 8, 75, 0, 0},
+  {34, 7, 79, 0, 0},
+  {47, 5, 92, 1, 1},
+  {21, 6, 82, 0, 0},
+  {39, 7, 80, 0, 0},
+  {18, 4, 95, 1, 1},
+  {52, 3, 99, 1, 1},
+  {27, 9, 72, 0, 0},
+  {35, 6, 84, 0, 0},
+  {45, 5, 93, 1, 1},
+  {20, 7, 79, 0, 0},
+  {31, 6, 83, 0, 0},
+  {49, 4, 98, 1, 1},
+  {23, 8, 74, 0, 0},
+  {38, 7, 77, 0, 0},
+  {44, 5, 90, 1, 1},
+  {19, 6, 85, 0, 0},
+  {30, 7, 81, 0, 0},
+  {51, 4, 99, 1, 1},
+  {18, 5, 96, 1, 1},
+  {55, 3, 102, 1, 1},
+  {29, 9, 73, 0, 0},
+  {37, 6, 82, 0, 0},
+  {46, 5, 91, 1, 1},
+  {22, 7, 78, 0, 0},
+  {41, 6, 83, 0, 0},
+  {50, 4, 97, 1, 1},
+  {19, 5, 94, 1, 1},
+  {53, 3, 100, 1, 1},
+  {28, 8, 75, 0, 0},
+  {34, 7, 79, 0, 0},
+  {47, 5, 92, 1, 1},
+  {21, 6, 82, 0, 0},
+  {39, 7, 80, 0, 0},
+  {18, 4, 95, 1, 1},
+  {52, 3, 99, 1, 1},
+  {27, 9, 72, 0, 0},
+  {35, 6, 84, 0, 0},
+  {45, 5, 93, 1, 1},
+  {20, 7, 79, 0, 0},
+  {31, 6, 83, 0, 0},
+  {49, 4, 98, 1, 1},
+  {23, 8, 74, 0, 0},
+  {38, 7, 77, 0, 0},
+  {44, 5, 90, 1, 1},
+  {19, 6, 85, 0, 0},
+  {30, 7, 81, 0, 0},
+  {51, 4, 99, 1, 1},
+  {18, 5, 96, 1, 1},
+  {55, 3, 102, 1, 1},
+  {29, 9, 73, 0, 0},
+  {37, 6, 82, 0, 0},
+  {46, 5, 91, 1, 1},
+  {22, 7, 78, 0, 0},
+  {41, 6, 83, 0, 0},
+  {50, 4, 97, 1, 1},
+  {19, 5, 94, 1, 1},
+  {53, 3, 100, 1, 1},
+  {28, 8, 75, 0, 0},
+  {34, 7, 79, 0, 0},
+  {47, 5, 92, 1, 1},
+  {21, 6, 82, 0, 0},
+  {39, 7, 80, 0, 0},
+  {18, 4, 95, 1, 1},
+  {52, 3, 99, 1, 1},
+  {27, 9, 72, 0, 0},
+  {35, 6, 84, 0, 0},
+  {45, 5, 93, 1, 1},
+  {20, 7, 79, 0, 0},
+  {31, 6, 83, 0, 0},
+  {49, 4, 98, 1, 1},
+  {23, 8, 74, 0, 0},
+  {38, 7, 77, 0, 0},
+  {44, 5, 90, 1, 1},
+  {19, 6, 85, 0, 0},
+  {30, 7, 81, 0, 0},
+  {51, 4, 99, 1, 1},
+  {18, 5, 96, 1, 1},
+  {55, 3, 102, 1, 1},
+  {29, 9, 73, 0, 0},
+  {37, 6, 82, 0, 0},
+  {46, 5, 91, 1, 1},
+  {22, 7, 78, 0, 0},
+  {41, 6, 83, 0, 0},
+  {50, 4, 97, 1, 1},
+  {19, 5, 94, 1, 1},
+  {53, 3, 100, 1, 1},
+  {28, 8, 75, 0, 0},
+  {34, 7, 79, 0, 0},
+  {47, 5, 92, 1, 1},
+  {21, 6, 82, 0, 0},
+  {39, 7, 80, 0, 0},
+  {18, 4, 95, 1, 1},
+  {52, 3, 99, 1, 1},
+  {27, 9, 72, 0, 0},
+  {35, 6, 84, 0, 0},
+  {45, 5, 93, 1, 1},
+  {20, 7, 79, 0, 0},
+  {31, 6, 83, 0, 0},
+  {49, 4, 98, 1, 1},
+  {23, 8, 74, 0, 0},
+  {38, 7, 77, 0, 0},
+  {44, 5, 90, 1, 1},
+  {19, 6, 85, 0, 0},
+  {30, 7, 81, 0, 0},
+  {51, 4, 99, 1, 1},
+  {18, 5, 96, 1, 1},
+  {55, 3, 102, 1, 1},
+};
+
+float wEdad = 0.0f;
+float wEnergia = 0.0f;
+float wFC = 0.0f;
+float wAntecedentes = 0.0f;
+float bias = 0.0f;
+
+int leerDato(int fila, int columna) {
+  return (int16_t)pgm_read_word(&datos[fila][columna]);
+}
+
+float normalizar(float valor, int indice) {
+  switch (indice) {
+    case 0: return (valor - MU_EDAD) / SD_EDAD;
+    case 1: return (valor - MU_ENERGIA) / SD_ENERGIA;
+    case 2: return (valor - MU_FC) / SD_FC;
+    default: return (valor - MU_ANT) / SD_ANT;
+  }
+}
+
+float sumaPonderada(float x0, float x1, float x2, float x3) {
+  return x0 * wEdad + x1 * wEnergia + x2 * wFC
+         + x3 * wAntecedentes + bias;
+}
+
+int activar(float suma) {
+  return (suma >= 0.0f) ? 1 : 0;
+}
+
+void imprimirConstante(const __FlashStringHelper* nombre, float valor) {
+  Serial.print(nombre);
+  Serial.println(valor, 8);
+}
+
+void setup() {
+  Serial.begin(9600);
+  while (!Serial) { ; }
+  delay(300);
+
+  Serial.println(F("=============================================="));
+  Serial.println(F(" ENTRENAMIENTO: PERCEPTRON PARA ANEMIA"));
+  Serial.println(F("=============================================="));
+  Serial.print(F("Registros completos: "));
+  Serial.println(N);
+  Serial.print(F("Epocas maximas: "));
+  Serial.println(EPOCAS_MAX);
+  Serial.print(F("Tasa de aprendizaje alpha: "));
+  Serial.println(alpha, 4);
+  Serial.println(F("Entrenando..."));
+
+  int epocaConvergencia = -1;
+  unsigned long inicio = millis();
+
+  for (int ep = 0; ep < EPOCAS_MAX; ep++) {
+    int errores = 0;
+
+    for (int i = 0; i < N; i++) {
+      float x0 = normalizar(leerDato(i, 0), 0);
+      float x1 = normalizar(leerDato(i, 1), 1);
+      float x2 = normalizar(leerDato(i, 2), 2);
+      float x3 = normalizar(leerDato(i, 3), 3);
+      int objetivo = leerDato(i, 4);
+
+      int prediccion = activar(sumaPonderada(x0, x1, x2, x3));
+      int error = objetivo - prediccion;
+
+      if (error != 0) {
+        wEdad += alpha * error * x0;
+        wEnergia += alpha * error * x1;
+        wFC += alpha * error * x2;
+        wAntecedentes += alpha * error * x3;
+        bias += alpha * error;
+        errores++;
+      }
+    }
+
+    if (errores == 0) {
+      epocaConvergencia = ep + 1;
+      break;
+    }
+  }
+
+  unsigned long tiempo = millis() - inicio;
+  Serial.println(F("----------------------------------------------"));
+  if (epocaConvergencia > 0) {
+    Serial.print(F("Convergencia en epoca: "));
+    Serial.println(epocaConvergencia);
+  } else {
+    Serial.println(F("No convergio dentro del limite de epocas."));
+  }
+  Serial.print(F("Tiempo de entrenamiento (ms): "));
+  Serial.println(tiempo);
+
+  int aciertos = 0;
+  for (int i = 0; i < N; i++) {
+    float x0 = normalizar(leerDato(i, 0), 0);
+    float x1 = normalizar(leerDato(i, 1), 1);
+    float x2 = normalizar(leerDato(i, 2), 2);
+    float x3 = normalizar(leerDato(i, 3), 3);
+    int objetivo = leerDato(i, 4);
+
+    int prediccion = activar(sumaPonderada(x0, x1, x2, x3));
+    if (prediccion == objetivo) aciertos++;
+  }
+
+  float exactitud = (aciertos * 100.0f) / N;
+  Serial.print(F("Aciertos: "));
+  Serial.print(aciertos);
+  Serial.print(F(" / "));
+  Serial.println(N);
+  Serial.print(F("Exactitud sobre el dataset de entrenamiento: "));
+  Serial.print(exactitud, 2);
+  Serial.println(F(" %"));
+
+  // Ecuacion en las variables originales:
+  // A0*Edad + A1*Energia + A2*Frecuencia + A3*Antecedentes + C = 0
+  float A0 = wEdad / SD_EDAD;
+  float A1 = wEnergia / SD_ENERGIA;
+  float A2 = wFC / SD_FC;
+  float A3 = wAntecedentes / SD_ANT;
+  float C = bias
+            - (wEdad * MU_EDAD / SD_EDAD)
+            - (wEnergia * MU_ENERGIA / SD_ENERGIA)
+            - (wFC * MU_FC / SD_FC)
+            - (wAntecedentes * MU_ANT / SD_ANT);
+
+  Serial.println(F("----------------------------------------------"));
+  Serial.println(F("Hiperplano de separacion en variables originales:"));
+  Serial.print(A0, 8); Serial.print(F(" * Edad + "));
+  Serial.print(A1, 8); Serial.print(F(" * Energia + "));
+  Serial.print(A2, 8); Serial.print(F(" * Frecuencia + "));
+  Serial.print(A3, 8); Serial.print(F(" * Antecedentes + "));
+  Serial.print(C, 8); Serial.println(F(" = 0"));
+
+  if (fabs(A2) > 0.000001f) {
+    Serial.println(F("Frecuencia despejada:"));
+    Serial.print(F("Frecuencia = "));
+    Serial.print(-A0 / A2, 8); Serial.print(F(" * Edad + "));
+    Serial.print(-A1 / A2, 8); Serial.print(F(" * Energia + "));
+    Serial.print(-A3 / A2, 8); Serial.print(F(" * Antecedentes + "));
+    Serial.println(-C / A2, 8);
+  }
+
+  Serial.println(F("----------------------------------------------"));
+  Serial.println(F("COPIAR ESTAS CONSTANTES AL PROGRAMA DE PREDICCION:"));
+  imprimirConstante(F("const float W_EDAD = "), wEdad);
+  imprimirConstante(F("const float W_ENERGIA = "), wEnergia);
+  imprimirConstante(F("const float W_FC = "), wFC);
+  imprimirConstante(F("const float W_ANT = "), wAntecedentes);
+  imprimirConstante(F("const float BIAS = "), bias);
+  imprimirConstante(F("const float MU_EDAD = "), MU_EDAD);
+  imprimirConstante(F("const float SD_EDAD = "), SD_EDAD);
+  imprimirConstante(F("const float MU_ENERGIA = "), MU_ENERGIA);
+  imprimirConstante(F("const float SD_ENERGIA = "), SD_ENERGIA);
+  imprimirConstante(F("const float MU_FC = "), MU_FC);
+  imprimirConstante(F("const float SD_FC = "), SD_FC);
+  imprimirConstante(F("const float MU_ANT = "), MU_ANT);
+  imprimirConstante(F("const float SD_ANT = "), SD_ANT);
+  Serial.println(F("=============================================="));
+}
+
+void loop() {
+  // El entrenamiento y la evaluacion se realizan una sola vez en setup().
+}
