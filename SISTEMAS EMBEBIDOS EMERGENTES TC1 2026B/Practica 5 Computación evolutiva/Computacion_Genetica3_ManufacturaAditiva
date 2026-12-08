@@ -1,0 +1,523 @@
+/*
+====================================================
+ALGORITMO GENETICO
+ELITE vs ALEATORIO
+MANUFACTURA ADITIVA
+Arduino UNO
+====================================================
+
+D(x,y)=
+
+10e^(-((x-20)^2+(y-30)^2)/150)
++
+14e^(-((x-50)^2+(y-70)^2)/180)
++
+12e^(-((x-80)^2+(y-25)^2)/120)
++
+9e^(-((x-70)^2+(y-85)^2)/100)
++
+2 sin(x/8) cos(y/10)
+
+====================================================
+*/
+
+#include <Arduino.h>
+#include <math.h>
+
+#define POBLACION 10
+#define ELITE 4
+
+#define TASA_MUTACION 15
+
+int generacionesMax = 30;
+
+//====================================================
+// INDIVIDUO
+//====================================================
+
+struct Individuo
+{
+  uint8_t genesX;
+  uint8_t genesY;
+
+  float x;
+  float y;
+
+  float aptitud;
+};
+
+//====================================================
+// POBLACIONES
+//====================================================
+
+Individuo elite[POBLACION];
+Individuo eliteNueva[POBLACION];
+
+Individuo aleatorio[POBLACION];
+Individuo aleatorioNueva[POBLACION];
+
+Individuo mejorElite;
+Individuo mejorAleatorio;
+
+bool eliteInicializado = false;
+bool aleatorioInicializado = false;
+
+//====================================================
+// CONVERSION 0-255 -> 0-100
+//====================================================
+
+float convertir(uint8_t gen)
+{
+  return (gen * 100.0) / 255.0;
+}
+
+//====================================================
+// FITNESS
+//====================================================
+
+float fitness(float x, float y)
+{
+  float termino1 =
+      10.0 *
+      exp(
+        -(
+          sq(x - 20.0) +
+          sq(y - 30.0)
+        ) / 150.0
+      );
+
+  float termino2 =
+      14.0 *
+      exp(
+        -(
+          sq(x - 50.0) +
+          sq(y - 70.0)
+        ) / 180.0
+      );
+
+  float termino3 =
+      12.0 *
+      exp(
+        -(
+          sq(x - 80.0) +
+          sq(y - 25.0)
+        ) / 120.0
+      );
+
+  float termino4 =
+      9.0 *
+      exp(
+        -(
+          sq(x - 70.0) +
+          sq(y - 85.0)
+        ) / 100.0
+      );
+
+  float termino5 =
+      2.0 *
+      sin(x / 8.0) *
+      cos(y / 10.0);
+
+  return
+      termino1 +
+      termino2 +
+      termino3 +
+      termino4 +
+      termino5;
+}
+
+//====================================================
+// EVALUAR
+//====================================================
+
+void evaluar(Individuo poblacion[])
+{
+  for(int i = 0; i < POBLACION; i++)
+  {
+    poblacion[i].x =
+        convertir(
+          poblacion[i].genesX
+        );
+
+    poblacion[i].y =
+        convertir(
+          poblacion[i].genesY
+        );
+
+    poblacion[i].aptitud =
+        fitness(
+          poblacion[i].x,
+          poblacion[i].y
+        );
+  }
+}
+
+//====================================================
+// ORDENAR
+//====================================================
+
+void ordenar(Individuo poblacion[])
+{
+  for(int i=0;i<POBLACION-1;i++)
+  {
+    for(int j=i+1;j<POBLACION;j++)
+    {
+      if(
+          poblacion[j].aptitud >
+          poblacion[i].aptitud
+        )
+      {
+        Individuo aux =
+            poblacion[i];
+
+        poblacion[i] =
+            poblacion[j];
+
+        poblacion[j] =
+            aux;
+      }
+    }
+  }
+}
+
+//====================================================
+// ACTUALIZAR HISTORICO
+//====================================================
+
+void actualizarHistorico(
+    Individuo actual,
+    Individuo &historico,
+    bool &inicializado)
+{
+  if(
+      !inicializado ||
+      actual.aptitud >
+      historico.aptitud
+    )
+  {
+    historico = actual;
+    inicializado = true;
+  }
+}
+
+//====================================================
+// CRUCE BYTE
+//====================================================
+
+uint8_t cruzarByte(
+    uint8_t a,
+    uint8_t b)
+{
+  int punto = random(1,8);
+
+  uint8_t mascara =
+      (uint8_t)
+      (0xFF << (8-punto));
+
+  return
+      (a & mascara)
+      |
+      (b & ~mascara);
+}
+
+//====================================================
+// MUTACION
+//====================================================
+
+void mutarByte(uint8_t &gen)
+{
+  for(int bit=0;bit<8;bit++)
+  {
+    if(random(100) < TASA_MUTACION)
+    {
+      gen ^= (1 << bit);
+    }
+  }
+}
+
+//====================================================
+// ELITE
+//====================================================
+
+void evolucionElite()
+{
+  ordenar(elite);
+
+  for(
+      int i = 0;
+      i < ELITE;
+      i++
+     )
+  {
+    eliteNueva[i] =
+        elite[i];
+  }
+
+  for(
+      int i = ELITE;
+      i < POBLACION;
+      i++
+     )
+  {
+    int p1 =
+        random(ELITE);
+
+    int p2 =
+        random(ELITE);
+
+    eliteNueva[i].genesX =
+        cruzarByte(
+          elite[p1].genesX,
+          elite[p2].genesX
+        );
+
+    eliteNueva[i].genesY =
+        cruzarByte(
+          elite[p1].genesY,
+          elite[p2].genesY
+        );
+
+    mutarByte(
+        eliteNueva[i].genesX
+    );
+
+    mutarByte(
+        eliteNueva[i].genesY
+    );
+  }
+
+  for(int i=0;i<POBLACION;i++)
+  {
+    elite[i]=eliteNueva[i];
+  }
+}
+
+//====================================================
+// ALEATORIO
+//====================================================
+
+void evolucionAleatoria()
+{
+  for(
+      int i=0;
+      i<POBLACION;
+      i++
+     )
+  {
+    int p1 =
+        random(POBLACION);
+
+    int p2 =
+        random(POBLACION);
+
+    aleatorioNueva[i].genesX =
+        cruzarByte(
+          aleatorio[p1].genesX,
+          aleatorio[p2].genesX
+        );
+
+    aleatorioNueva[i].genesY =
+        cruzarByte(
+          aleatorio[p1].genesY,
+          aleatorio[p2].genesY
+        );
+
+    mutarByte(
+        aleatorioNueva[i].genesX
+    );
+
+    mutarByte(
+        aleatorioNueva[i].genesY
+    );
+  }
+
+  for(int i=0;i<POBLACION;i++)
+  {
+    aleatorio[i] =
+        aleatorioNueva[i];
+  }
+}
+
+//====================================================
+// IMPRESION
+//====================================================
+
+void imprimirMejor(
+    const char* metodo,
+    Individuo individuo)
+{
+  Serial.println();
+
+  Serial.print("Metodo: ");
+  Serial.println(metodo);
+
+  Serial.print("X = ");
+  Serial.println(individuo.x,4);
+
+  Serial.print("Y = ");
+  Serial.println(individuo.y,4);
+
+  Serial.print("Aptitud = ");
+  Serial.println(
+      individuo.aptitud,
+      6
+  );
+}
+
+void imprimirGeneracion(
+    int gen)
+{
+  ordenar(elite);
+  ordenar(aleatorio);
+
+  Serial.println();
+  Serial.println("====================================");
+  Serial.print("GENERACION ");
+  Serial.println(gen);
+  Serial.println("====================================");
+
+  imprimirMejor(
+      "ELITE",
+      elite[0]
+  );
+
+  imprimirMejor(
+      "ALEATORIO",
+      aleatorio[0]
+  );
+}
+
+//====================================================
+// SETUP
+//====================================================
+
+void setup()
+{
+  Serial.begin(9600);
+
+  randomSeed(
+      analogRead(A0)
+  );
+
+  Serial.println();
+  Serial.println(
+    "ALGORTIMO GENETICO"
+  );
+
+  Serial.println(
+    "MANUFACTURA ADITIVA"
+  );
+
+  Serial.println(
+    "Generaciones:"
+  );
+
+  while(!Serial.available())
+  {
+  }
+
+  generacionesMax =
+      Serial.parseInt();
+
+  if(
+      generacionesMax <= 0
+    )
+  {
+    generacionesMax = 30;
+  }
+
+  for(
+      int i=0;
+      i<POBLACION;
+      i++
+     )
+  {
+    uint8_t gx =
+        random(256);
+
+    uint8_t gy =
+        random(256);
+
+    elite[i].genesX = gx;
+    elite[i].genesY = gy;
+
+    aleatorio[i].genesX = gx;
+    aleatorio[i].genesY = gy;
+  }
+
+  for(
+      int gen = 1;
+      gen <= generacionesMax;
+      gen++
+     )
+  {
+    evaluar(elite);
+    evaluar(aleatorio);
+
+    ordenar(elite);
+    ordenar(aleatorio);
+
+    actualizarHistorico(
+      elite[0],
+      mejorElite,
+      eliteInicializado
+    );
+
+    actualizarHistorico(
+      aleatorio[0],
+      mejorAleatorio,
+      aleatorioInicializado
+    );
+
+    imprimirGeneracion(gen);
+
+    if(gen < generacionesMax)
+    {
+      evolucionElite();
+      evolucionAleatoria();
+    }
+  }
+
+  Serial.println();
+  Serial.println(
+      "===================================="
+  );
+  Serial.println(
+      "RESULTADOS FINALES"
+  );
+  Serial.println(
+      "===================================="
+  );
+
+  imprimirMejor(
+      "ELITE",
+      mejorElite
+  );
+
+  imprimirMejor(
+      "ALEATORIO",
+      mejorAleatorio
+  );
+
+  if(
+      mejorElite.aptitud >
+      mejorAleatorio.aptitud
+    )
+  {
+    Serial.println();
+    Serial.println(
+      "GANADOR GLOBAL: ELITE"
+    );
+  }
+  else
+  {
+    Serial.println();
+    Serial.println(
+      "GANADOR GLOBAL: ALEATORIO"
+    );
+  }
+}
+
+void loop()
+{
+}
