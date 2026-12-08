@@ -1,0 +1,690 @@
+
+#include <Arduino.h>
+
+// =====================================================
+//  CUESTIONARIO DE CONJUNTIVITIS
+//  VERSION 2: PORCENTAJES Y EVALUACION
+// =====================================================
+
+// --- Preguntas en Flash ---
+const char p01[] PROGMEM = "1. Ha sentido molestia en el ojo, como ardor o basurillas?";
+const char p02[] PROGMEM = "2. Ha notado enrojecimiento en algun ojo en la ultima semana?";
+const char p03[] PROGMEM = "3. Amanece con los ojos pegados o con muchas laganas?";
+const char p04[] PROGMEM = "4. Siente hinchazon alrededor del ojo?";
+const char p05[] PROGMEM = "5. Tiene molestias con la luz o lugares iluminados?";
+const char p07[] PROGMEM = "7. Ha tenido estos malestares antes?";
+const char p08[] PROGMEM = "8. Los malestares son mas fuertes en algun lugar en particular?";
+const char p09[] PROGMEM = "9. Ha estado cerca de alguien con estos malestares en la ultima semana?";
+const char p10[] PROGMEM = "10. Usa lentes de contacto?";
+const char p11[] PROGMEM = "11. Tiene alergias de algun tipo?";
+const char p12[] PROGMEM = "12. Ha tenido gripe o resfriado en la ultima semana?";
+const char p13[] PROGMEM = "13. Ha tenido dificultad para ver con algun ojo?";
+
+const char* const preguntas[] PROGMEM = {
+  p01, p02, p03, p04, p05, p07,
+  p08, p09, p10, p11, p12, p13
+};
+
+const uint8_t TOTAL = 12;
+
+// =====================================================
+// VARIABLES GENERALES
+// =====================================================
+
+uint8_t preguntaActual = 0;
+uint16_t respuestas = 0;
+
+bool finCuestionario = false;
+
+char buffer[8];
+uint8_t bufIdx = 0;
+
+// Puntajes de cada tipo
+int bacteriana = 0;
+int viral = 0;
+int alergica = 0;
+int papilar = 0;
+
+// Porcentajes de cada tipo
+float porcentajeBacteriana = 0;
+float porcentajeViral = 0;
+float porcentajeAlergica = 0;
+float porcentajePapilar = 0;
+
+// Porcentaje general de sintomas
+float porcentajeGeneral = 0;
+
+// =====================================================
+// CONFIGURACION DE PUNTUACIONES MAXIMAS
+// =====================================================
+
+// Maximos teoricos de acuerdo con las reglas de puntos:
+// Bacteriana: 1 + 1 + 3 + 1 = 6
+// Viral:      1 + 1 + 2 + 2 + 2 = 8
+// Alergica:   2 + 1 + 2 + 2 + 3 + 3 = 13
+// Papilar:    1 + 1 + 1 + 3 + 1 = 7
+
+const int MAX_BACTERIANA = 6;
+const int MAX_VIRAL = 8;
+const int MAX_ALERGICA = 13;
+const int MAX_PAPILAR = 7;
+
+// El porcentaje general utiliza cuatro sintomas:
+// P1 = molestia ocular       (1 punto)
+// P2 = enrojecimiento        (2 puntos)
+// P3 = secrecion/costras     (2 puntos)
+// P4 = hinchazon             (1 punto)
+//
+// Puntaje maximo: 6 puntos.
+//
+// Umbral experimental: 2 puntos = 33.33%
+
+const int MAX_SINTOMAS = 6;
+const float UMBRAL_POSIBILIDAD = 33.33;
+
+// =====================================================
+// CONFIGURACION INICIAL
+// =====================================================
+
+void setup() {
+
+  Serial.begin(9600);
+
+  mostrarBienvenida();
+}
+
+// =====================================================
+// CICLO PRINCIPAL
+// =====================================================
+
+void loop() {
+
+  if (finCuestionario) {
+
+    if (leerRespuesta()) {
+
+      if (buffer[0] == 'r' || buffer[0] == 'R') {
+
+        preguntaActual = 0;
+        respuestas = 0;
+        finCuestionario = false;
+
+        Serial.println();
+        Serial.println(F("======== REINICIANDO ========"));
+
+        mostrarBienvenida();
+      }
+    }
+
+    return;
+  }
+
+  if (leerRespuesta()) {
+
+    if (buffer[0] == 's' || buffer[0] == 'S') {
+
+      guardarRespuesta(true);
+
+    } else if (buffer[0] == 'n' || buffer[0] == 'N') {
+
+      guardarRespuesta(false);
+
+    } else {
+
+      Serial.println(
+        F(">> Entrada invalida. Escribe 's' o 'n' y Enter.")
+      );
+    }
+  }
+}
+
+// =====================================================
+// LECTURA DEL MONITOR SERIE
+// =====================================================
+
+bool leerRespuesta() {
+
+  while (Serial.available()) {
+
+    char c = Serial.read();
+
+    if (c == '\n' || c == '\r') {
+
+      if (bufIdx > 0) {
+
+        buffer[bufIdx] = '\0';
+        bufIdx = 0;
+
+        return true;
+      }
+
+    } else if (bufIdx < sizeof(buffer) - 1) {
+
+      buffer[bufIdx++] = c;
+    }
+  }
+
+  return false;
+}
+
+// =====================================================
+// MOSTRAR PREGUNTAS
+// =====================================================
+
+void mostrarPregunta(uint8_t n) {
+
+  Serial.println();
+
+  if (n < TOTAL) {
+
+    char tmp[100];
+
+    strcpy_P(tmp, (PGM_P)pgm_read_word(&preguntas[n]));
+
+    Serial.println(tmp);
+  }
+
+  Serial.print(F("   [s = si / n = no] > "));
+}
+
+// =====================================================
+// GUARDAR RESPUESTAS
+// =====================================================
+
+void guardarRespuesta(bool r) {
+
+  if (r) {
+
+    respuestas |= (1u << preguntaActual);
+  }
+
+  preguntaActual++;
+
+  if (preguntaActual < TOTAL) {
+
+    mostrarPregunta(preguntaActual);
+
+  } else {
+
+    evaluarTodo();
+
+    finCuestionario = true;
+  }
+}
+
+// =====================================================
+// CONSULTAR RESPUESTA
+// =====================================================
+
+bool si(uint8_t n) {
+
+  return (respuestas >> n) & 1u;
+}
+
+// =====================================================
+// EVALUACION GENERAL
+// =====================================================
+
+void evaluarTodo() {
+
+  // Reiniciar puntajes
+  bacteriana = 0;
+  viral = 0;
+  alergica = 0;
+  papilar = 0;
+
+  // ---------------------------------------------------
+  // INDICES:
+  //
+  // 0 = P1  Molestia ocular
+  // 1 = P2  Enrojecimiento
+  // 2 = P3  Ojos pegados / laganas
+  // 3 = P4  Hinchazon
+  // 4 = P5  Molestias con la luz
+  // 5 = P7  Antecedentes de malestares
+  // 6 = P8  Lugar donde aumentan los sintomas
+  // 7 = P9  Contacto con persona afectada
+  // 8 = P10 Uso de lentes de contacto
+  // 9 = P11 Alergias
+  // 10 = P12 Gripe o resfriado
+  // 11 = P13 Dificultad para ver
+  // ---------------------------------------------------
+
+  // P1: Molestia ocular
+  if (si(0)) {
+
+    bacteriana += 1;
+    viral += 1;
+    alergica += 2;
+    papilar += 1;
+  }
+
+  // P2: Enrojecimiento
+  if (si(1)) {
+
+    bacteriana += 1;
+    viral += 1;
+    alergica += 1;
+    papilar += 1;
+  }
+
+  // P3: Ojos pegados o laganas
+  if (si(2)) {
+
+    bacteriana += 3;
+  }
+
+  // P4: Hinchazon
+  if (si(3)) {
+
+    bacteriana += 1;
+    viral += 1;
+    alergica += 2;
+    papilar += 1;
+  }
+
+  // P5: Molestias con la luz
+  if (si(4)) {
+
+    viral += 2;
+  }
+
+  // P7: Antecedentes de malestares
+  if (si(5)) {
+
+    alergica += 2;
+  }
+
+  // P8: Sintomas mas fuertes en determinado lugar
+  if (si(6)) {
+
+    alergica += 3;
+  }
+
+  // P9: Contacto con alguien afectado
+  if (si(7)) {
+
+    viral += 2;
+  }
+
+  // P10: Uso de lentes de contacto
+  if (si(8)) {
+
+    papilar += 3;
+  }
+
+  // P11: Alergias
+  if (si(9)) {
+
+    alergica += 3;
+    papilar += 1;
+  }
+
+  // P12: Gripe o resfriado
+  if (si(10)) {
+
+    viral += 2;
+  }
+
+  // P13: Dificultad para ver
+  // No suma puntos a ningun tipo.
+  // Se considera una senal de alarma.
+
+  // ===================================================
+  // CALCULAR PORCENTAJE GENERAL DE SINTOMAS
+  // ===================================================
+
+  int puntajeSintomas = 0;
+
+  if (si(0)) puntajeSintomas += 1;
+  if (si(1)) puntajeSintomas += 2;
+  if (si(2)) puntajeSintomas += 2;
+  if (si(3)) puntajeSintomas += 1;
+
+  porcentajeGeneral =
+    (puntajeSintomas * 100.0) / MAX_SINTOMAS;
+
+  // ===================================================
+  // CALCULAR PORCENTAJES DE CADA TIPO
+  // ===================================================
+
+  // Se utiliza la suma de puntos de los cuatro tipos.
+  // Estos porcentajes representan la distribucion
+  // relativa de los puntos obtenidos.
+
+  int totalPuntajes =
+    bacteriana + viral + alergica + papilar;
+
+  if (totalPuntajes > 0) {
+
+    porcentajeBacteriana =
+      (bacteriana * 100.0) / totalPuntajes;
+
+    porcentajeViral =
+      (viral * 100.0) / totalPuntajes;
+
+    porcentajeAlergica =
+      (alergica * 100.0) / totalPuntajes;
+
+    porcentajePapilar =
+      (papilar * 100.0) / totalPuntajes;
+
+  } else {
+
+    porcentajeBacteriana = 0;
+    porcentajeViral = 0;
+    porcentajeAlergica = 0;
+    porcentajePapilar = 0;
+  }
+
+  // ===================================================
+  // MOSTRAR RESUMEN DE PUNTAJES Y PORCENTAJES
+  // ===================================================
+
+  Serial.println();
+  Serial.println(F("========================================="));
+  Serial.println(F("       RESULTADOS DEL CUESTIONARIO"));
+  Serial.println(F("========================================="));
+
+  Serial.println();
+  Serial.println(F("PUNTAJES OBTENIDOS:"));
+
+  Serial.print(F("Bacteriana: "));
+  Serial.println(bacteriana);
+
+  Serial.print(F("Viral: "));
+  Serial.println(viral);
+
+  Serial.print(F("Alergica: "));
+  Serial.println(alergica);
+
+  Serial.print(F("Papilar gigante: "));
+  Serial.println(papilar);
+
+  // ---------------------------------------------------
+  // PORCENTAJE GENERAL
+  // ---------------------------------------------------
+
+  Serial.println();
+  Serial.println(F("-----------------------------------------"));
+  Serial.println(F("POSIBILIDAD GENERAL DE CONJUNTIVITIS"));
+  Serial.println(F("-----------------------------------------"));
+
+  Serial.print(F("Compatibilidad de sintomas: "));
+  Serial.print(porcentajeGeneral, 2);
+  Serial.println(F("%"));
+
+  if (porcentajeGeneral >= UMBRAL_POSIBILIDAD) {
+
+    Serial.println();
+    Serial.println(
+      F("RESULTADO: SI hay indicios compatibles con conjuntivitis.")
+    );
+
+  } else {
+
+    Serial.println();
+    Serial.println(
+      F("RESULTADO: NO se alcanza el umbral de indicios establecido.")
+    );
+
+    Serial.println(
+      F("Esto NO descarta que exista una enfermedad ocular.")
+    );
+  }
+
+  // ---------------------------------------------------
+  // PORCENTAJES DE CADA TIPO
+  // ---------------------------------------------------
+
+  Serial.println();
+  Serial.println(F("-----------------------------------------"));
+  Serial.println(F("PORCENTAJE RELATIVO POR TIPO"));
+  Serial.println(F("-----------------------------------------"));
+
+  Serial.print(F("Conjuntivitis bacteriana: "));
+  Serial.print(porcentajeBacteriana, 2);
+  Serial.println(F("%"));
+
+  Serial.print(F("Conjuntivitis viral: "));
+  Serial.print(porcentajeViral, 2);
+  Serial.println(F("%"));
+
+  Serial.print(F("Conjuntivitis alergica: "));
+  Serial.print(porcentajeAlergica, 2);
+  Serial.println(F("%"));
+
+  Serial.print(F("Conjuntivitis papilar gigante: "));
+  Serial.print(porcentajePapilar, 2);
+  Serial.println(F("%"));
+
+  // ===================================================
+  // DESIGNAR EL TIPO MAS COMPATIBLE
+  // ===================================================
+
+  int puntajes[4] = {
+    bacteriana,
+    viral,
+    alergica,
+    papilar
+  };
+
+  float porcentajes[4] = {
+    porcentajeBacteriana,
+    porcentajeViral,
+    porcentajeAlergica,
+    porcentajePapilar
+  };
+
+  const char* tipos[4] = {
+    "CONJUNTIVITIS BACTERIANA",
+    "CONJUNTIVITIS VIRAL",
+    "CONJUNTIVITIS ALERGICA",
+    "CONJUNTIVITIS PAPILAR GIGANTE"
+  };
+
+  int maximo = puntajes[0];
+
+  // Buscar la mayor puntuacion
+  for (int i = 1; i < 4; i++) {
+
+    if (puntajes[i] > maximo) {
+
+      maximo = puntajes[i];
+    }
+  }
+
+  // Contar cuantos tipos tienen la misma puntuacion maxima
+  int cantidadEmpates = 0;
+
+  for (int i = 0; i < 4; i++) {
+
+    if (puntajes[i] == maximo) {
+
+      cantidadEmpates++;
+    }
+  }
+
+  Serial.println();
+  Serial.println(F("-----------------------------------------"));
+  Serial.println(F("TIPO MAS COMPATIBLE"));
+  Serial.println(F("-----------------------------------------"));
+
+  if (porcentajeGeneral < UMBRAL_POSIBILIDAD || maximo == 0) {
+
+    Serial.println(
+      F("No se designa un tipo principal.")
+    );
+
+    Serial.println(
+      F("No hay suficientes sintomas para establecer un patron.")
+    );
+
+  } else if (cantidadEmpates > 1) {
+
+    Serial.println(
+      F("Se encontraron varios patrones con la misma puntuacion:")
+    );
+
+    for (int i = 0; i < 4; i++) {
+
+      if (puntajes[i] == maximo) {
+
+        Serial.print(tipos[i]);
+        Serial.print(F(" - "));
+        Serial.print(porcentajes[i], 2);
+        Serial.println(F("%"));
+      }
+    }
+
+    Serial.println(
+      F("No existe un unico tipo predominante.")
+    );
+
+  } else {
+
+    for (int i = 0; i < 4; i++) {
+
+      if (puntajes[i] == maximo) {
+
+        Serial.println(tipos[i]);
+
+        Serial.print(F("Porcentaje relativo: "));
+        Serial.print(porcentajes[i], 2);
+        Serial.println(F("%"));
+      }
+    }
+  }
+
+  // ===================================================
+  // REVISION DE SENALES DE ALARMA
+  // ===================================================
+
+  Serial.println();
+  Serial.println(F("========================================="));
+  Serial.println(F("        REVISION DE SEGURIDAD"));
+  Serial.println(F("========================================="));
+
+  bool alarmaUrgente = false;
+  bool requiereValoracion = false;
+
+  // Dificultad para ver
+  if (si(11)) {
+
+    alarmaUrgente = true;
+
+    Serial.println(
+      F("ALERTA: Se reporto dificultad para ver.")
+    );
+  }
+
+  // Molestias con la luz
+  if (si(4)) {
+
+    requiereValoracion = true;
+
+    Serial.println(
+      F("ATENCION: Se reportaron molestias con la luz.")
+    );
+
+    Serial.println(
+      F("Si son intensas o hay dolor, requiere atencion urgente.")
+    );
+  }
+
+  // Uso de lentes de contacto con sintomas oculares
+  if (si(8) && (si(0) || si(1) || si(2) || si(3) || si(4) || si(11))) {
+
+    alarmaUrgente = true;
+
+    Serial.println(
+      F("ALERTA: Usa lentes de contacto y presenta sintomas oculares.")
+    );
+  }
+
+  // Hinchazon
+  if (si(3)) {
+
+    requiereValoracion = true;
+
+    Serial.println(
+      F("ATENCION: Se reporto hinchazon alrededor del ojo.")
+    );
+  }
+
+  if (alarmaUrgente) {
+
+    Serial.println();
+    Serial.println(
+      F("Se recomienda valoracion medica urgente.")
+    );
+
+  } else if (requiereValoracion) {
+
+    Serial.println();
+    Serial.println(
+      F("Se recomienda una valoracion por un profesional de salud.")
+    );
+
+  } else {
+
+    Serial.println(
+      F("No se activaron las reglas de alarma programadas.")
+    );
+  }
+
+  // ===================================================
+  // MENSAJE FINAL
+  // ===================================================
+
+  Serial.println();
+  Serial.println(F("========================================="));
+  Serial.println(F("AVISO IMPORTANTE"));
+  Serial.println(F("========================================="));
+
+  Serial.println(
+    F("Los porcentajes son calculos experimentales de compatibilidad.")
+  );
+
+  Serial.println(
+    F("NO representan probabilidades clinicas reales.")
+  );
+
+  Serial.println(
+    F("Este programa no confirma ni descarta enfermedades.")
+  );
+
+  Serial.println(
+    F("La evaluacion definitiva corresponde a un profesional de salud.")
+  );
+
+  Serial.println(F("========================================="));
+
+  Serial.println();
+  Serial.println(
+    F("Escribe R y presiona Enter para evaluar otra persona.")
+  );
+}
+
+// =====================================================
+// BIENVENIDA
+// =====================================================
+
+void mostrarBienvenida() {
+
+  Serial.println();
+
+  Serial.println(F("========================================="));
+  Serial.println(F(" CUESTIONARIO DE CONJUNTIVITIS"));
+  Serial.println(F(" SISTEMA EXPERTO ORIENTATIVO"));
+  Serial.println(F("========================================="));
+
+  Serial.println(F("Responde todas las preguntas antes del resultado."));
+
+  Serial.println(F("s = SI"));
+  Serial.println(F("n = NO"));
+
+  Serial.println(F("========================================="));
+
+  mostrarPregunta(0);
+}
