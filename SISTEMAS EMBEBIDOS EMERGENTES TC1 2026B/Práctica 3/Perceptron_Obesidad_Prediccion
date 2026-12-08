@@ -1,0 +1,224 @@
+// ============================================================
+// PREDICCION: PERCEPTRON PARA CLASIFICAR OBESIDAD (EDUCATIVO)
+// Sin botones: captura las seis variables desde el Monitor Serie.
+// CSV: Edad,Sexo,IMC,Actividad,Calorias,Antecedentes
+// Ejemplo: 34,1,27.8,2,2800,1
+// Tambien acepta: edad 34 | sexo 1 | imc 27.8 | actividad 2
+//                 calorias 2800 | antecedentes 1 | diagnosticar
+// ============================================================
+
+const int ledObesidad = 13;     // Encendido si la salida es clase 1
+const int ledNoObesidad = 12;   // Encendido si la salida es clase 0
+
+// Pesos obtenidos con los 297 registros de Obesidad.xlsx.
+// El entrenamiento de este dataset converge en 2 epocas.
+const float W_EDAD = 0.00826387;
+const float W_SEXO = 0.00000000;
+const float W_IMC = 0.01441571;
+const float W_ACTIVIDAD = -0.01305301;
+const float W_CALORIAS = 0.01166357;
+const float W_ANTECEDENTES = 0.02001919;
+const float BIAS = 0.00000000;
+
+const float MU_EDAD = 34.7340049744f;
+const float SD_EDAD = 12.1008653641f;
+const float MU_SEXO = 0.4915824831f;
+const float SD_SEXO = 0.4999291301f;
+const float MU_IMC = 27.2259254456f;
+const float SD_IMC = 4.0233869553f;
+const float MU_ACTIVIDAD = 3.0235691071f;
+const float SD_ACTIVIDAD = 2.2983195782f;
+const float MU_CALORIAS = 2692.9291992188f;
+const float SD_CALORIAS = 514.4221191406f;
+const float MU_ANTECEDENTES = 0.4781144857f;
+const float SD_ANTECEDENTES = 0.4995208085f;
+
+float valores[6] = {0, 0, 0, 0, 0, 0};
+bool listo[6] = {false, false, false, false, false, false};
+String bufferSerial = "";
+
+void setup() {
+  pinMode(ledObesidad, OUTPUT);
+  pinMode(ledNoObesidad, OUTPUT);
+  digitalWrite(ledObesidad, LOW);
+  digitalWrite(ledNoObesidad, LOW);
+
+  Serial.begin(9600);
+  while (!Serial) { ; }
+  bufferSerial.reserve(100);
+
+  Serial.println(F("=== PERCEPTRON DE CLASIFICACION DE OBESIDAD ==="));
+  imprimirAyuda();
+}
+
+void loop() {
+  while (Serial.available() > 0) {
+    char c = (char)Serial.read();
+    if (c == '\n' || c == '\r') {
+      if (bufferSerial.length() > 0) {
+        procesarComando(bufferSerial);
+        bufferSerial = "";
+      }
+    } else {
+      bufferSerial += c;
+    }
+  }
+}
+
+void imprimirAyuda() {
+  Serial.println(F("Ingresa CSV: edad,sexo,imc,actividad,calorias,antecedentes"));
+  Serial.println(F("Ejemplo: 34,1,27.8,2,2800,1"));
+  Serial.println(F("O por separado: edad 34 | sexo 1 | imc 27.8 | actividad 2"));
+  Serial.println(F("                calorias 2800 | antecedentes 1"));
+  Serial.println(F("Luego escribe diagnosticar si ingresaste los datos por separado."));
+  Serial.println(F("Comandos: estado, reset, ayuda"));
+  Serial.println(F("Monitor Serie: 9600 baudios, final de linea NL o Ambos NL y CR."));
+  Serial.println(F("Usa la misma codificacion de Sexo y Actividad que tiene el dataset."));
+  Serial.println();
+}
+
+bool validarValores(const float v[6]) {
+  // Limites observados en el dataset. No extrapolar fuera de estos rangos.
+  if (v[0] < 17 || v[0] > 55) { Serial.println(F("Error: Edad fuera del rango del dataset (17 a 55).")); return false; }
+  if (!(v[1] == 0 || v[1] == 1)) { Serial.println(F("Error: Sexo debe ser 0 o 1, segun el dataset.")); return false; }
+  if (v[2] < 20.0f || v[2] > 34.0f) { Serial.println(F("Error: IMC fuera del rango del dataset (20.0 a 34.0).")); return false; }
+  if (v[3] < 0 || v[3] > 7) { Serial.println(F("Error: Actividad debe estar entre 0 y 7, como en el dataset.")); return false; }
+  if (v[4] < 1900 || v[4] > 3500) { Serial.println(F("Error: Calorias fuera del rango del dataset (1900 a 3500).")); return false; }
+  if (!(v[5] == 0 || v[5] == 1)) { Serial.println(F("Error: Antecedentes debe ser 0 o 1.")); return false; }
+  return true;
+}
+
+void procesarComando(String cmd) {
+  cmd.trim();
+  cmd.toLowerCase();
+
+  if (cmd == "ayuda") { imprimirAyuda(); return; }
+  if (cmd == "reset") { limpiarValores(); Serial.println(F("Valores limpiados.")); return; }
+  if (cmd == "estado") { mostrarEstado(); return; }
+  if (cmd == "diagnosticar") { diagnosticar(); return; }
+
+  // Si hay comas, procesa las seis variables en una sola linea.
+  if (cmd.indexOf(',') >= 0) {
+    float nuevos[6];
+    int inicio = 0;
+    for (int i = 0; i < 6; i++) {
+      int coma = cmd.indexOf(',', inicio);
+      if (i < 5 && coma < 0) {
+        Serial.println(F("Formato incorrecto: se requieren seis valores separados por comas."));
+        return;
+      }
+      if (i == 5 && coma >= 0) {
+        Serial.println(F("Formato incorrecto: hay mas de seis valores."));
+        return;
+      }
+      String parte = (i < 5) ? cmd.substring(inicio, coma) : cmd.substring(inicio);
+      parte.trim();
+      if (parte.length() == 0) { Serial.println(F("Error: hay un valor vacio.")); return; }
+      nuevos[i] = parte.toFloat();
+      inicio = coma + 1;
+    }
+    if (!validarValores(nuevos)) return;
+    for (int i = 0; i < 6; i++) { valores[i] = nuevos[i]; listo[i] = true; }
+    diagnosticar();
+    return;
+  }
+
+  int espacio = cmd.indexOf(' ');
+  if (espacio < 0) { Serial.println(F("Comando no reconocido. Escribe ayuda.")); return; }
+  String campo = cmd.substring(0, espacio);
+  String texto = cmd.substring(espacio + 1);
+  texto.trim();
+  if (texto.length() == 0) { Serial.println(F("Falta el valor numerico.")); return; }
+  float valor = texto.toFloat();
+  int indice = -1;
+  if (campo == "edad") indice = 0;
+  else if (campo == "sexo") indice = 1;
+  else if (campo == "imc") indice = 2;
+  else if (campo == "actividad") indice = 3;
+  else if (campo == "calorias") indice = 4;
+  else if (campo == "antecedentes") indice = 5;
+  else { Serial.println(F("Campo no reconocido. Escribe ayuda.")); return; }
+
+  float temporal[6];
+  for (int i = 0; i < 6; i++) temporal[i] = listo[i] ? valores[i] : 0.0f;
+  temporal[indice] = valor;
+  if (!validarCampo(indice, valor)) return;
+  valores[indice] = valor;
+  listo[indice] = true;
+  Serial.print(F("Valor cargado para "));
+  Serial.print(campo);
+  Serial.print(F(": "));
+  Serial.println(valor, 2);
+}
+
+bool validarCampo(int i, float v) {
+  if (i == 0 && (v < 17 || v > 55)) { Serial.println(F("Edad valida para este dataset: 17 a 55.")); return false; }
+  if (i == 1 && !(v == 0 || v == 1)) { Serial.println(F("Sexo debe ser 0 o 1.")); return false; }
+  if (i == 2 && (v < 20.0f || v > 34.0f)) { Serial.println(F("IMC valido para este dataset: 20.0 a 34.0.")); return false; }
+  if (i == 3 && (v < 0 || v > 7)) { Serial.println(F("Actividad valida para este dataset: 0 a 7.")); return false; }
+  if (i == 4 && (v < 1900 || v > 3500)) { Serial.println(F("Calorias validas para este dataset: 1900 a 3500.")); return false; }
+  if (i == 5 && !(v == 0 || v == 1)) { Serial.println(F("Antecedentes debe ser 0 o 1.")); return false; }
+  return true;
+}
+
+void mostrarEstado() {
+  const char* nombres[6] = {"Edad", "Sexo", "IMC", "Actividad", "Calorias", "Antecedentes"};
+  for (int i = 0; i < 6; i++) {
+    Serial.print(nombres[i]); Serial.print(F(": "));
+    if (listo[i]) Serial.println(valores[i], 2);
+    else Serial.println(F("(sin cargar)"));
+  }
+}
+
+void diagnosticar() {
+  for (int i = 0; i < 6; i++) {
+    if (!listo[i]) { Serial.println(F("Faltan datos. Completa las seis variables.")); return; }
+  }
+  if (!validarValores(valores)) return;
+
+  float x[6];
+  x[0] = (valores[0] - MU_EDAD) / SD_EDAD;
+  x[1] = (valores[1] - MU_SEXO) / SD_SEXO;
+  x[2] = (valores[2] - MU_IMC) / SD_IMC;
+  x[3] = (valores[3] - MU_ACTIVIDAD) / SD_ACTIVIDAD;
+  x[4] = (valores[4] - MU_CALORIAS) / SD_CALORIAS;
+  x[5] = (valores[5] - MU_ANTECEDENTES) / SD_ANTECEDENTES;
+
+  float suma = W_EDAD * x[0]
+             + W_SEXO * x[1]
+             + W_IMC * x[2]
+             + W_ACTIVIDAD * x[3]
+             + W_CALORIAS * x[4]
+             + W_ANTECEDENTES * x[5]
+             + BIAS;
+  int salida = (suma >= 0.0f) ? 1 : 0;
+
+  Serial.println();
+  Serial.println(F("========== RESULTADO DEL PERCEPTRON =========="));
+  Serial.print(F("Edad: ")); Serial.println(valores[0], 1);
+  Serial.print(F("Sexo (codigo): ")); Serial.println(valores[1], 0);
+  Serial.print(F("IMC: ")); Serial.println(valores[2], 1);
+  Serial.print(F("Actividad (escala del dataset): ")); Serial.println(valores[3], 1);
+  Serial.print(F("Calorias: ")); Serial.println(valores[4], 0);
+  Serial.print(F("Antecedentes familiares (0/1): ")); Serial.println(valores[5], 0);
+  Serial.print(F("Suma ponderada: ")); Serial.println(suma, 6);
+
+  if (salida == 1) {
+    Serial.println(F("CLASE DEL DATASET: OBESIDAD = 1"));
+    digitalWrite(ledObesidad, HIGH);
+    digitalWrite(ledNoObesidad, LOW);
+  } else {
+    Serial.println(F("CLASE DEL DATASET: OBESIDAD = 0"));
+    digitalWrite(ledObesidad, LOW);
+    digitalWrite(ledNoObesidad, HIGH);
+  }
+  Serial.println(F("Esta salida es educativa y no constituye un diagnostico medico."));
+  Serial.println(F("=============================================="));
+  Serial.println();
+}
+
+void limpiarValores() {
+  for (int i = 0; i < 6; i++) { valores[i] = 0.0f; listo[i] = false; }
+  digitalWrite(ledObesidad, LOW);
+  digitalWrite(ledNoObesidad, LOW);
+}
