@@ -1,0 +1,348 @@
+// ======================================================
+// RED DE PERCEPTRONES PARA COMPUERTA XOR
+//
+// Neurona 1: OR
+// Neurona 2: NAND
+// Neurona 3: AND de las salidas anteriores
+//
+// XOR = AND(OR(x1,x2), NAND(x1,x2))
+// ======================================================
+
+float alpha = 0.1;
+
+// ------------------------------------
+// Pesos iniciales de la neurona OR
+// ------------------------------------
+float w1_OR = 1.1316006;
+float w2_OR = 1.1781778;
+float bias_OR = -0.15268153;
+
+// ------------------------------------
+// Pesos iniciales de la neurona NAND
+// ------------------------------------
+float w1_NAND = 1.1316006;
+float w2_NAND = 1.1781778;
+float bias_NAND = -0.15268153;
+
+// ------------------------------------
+// Pesos iniciales de la neurona AND
+// ------------------------------------
+float w1_AND = 1.1316006;
+float w2_AND = 1.1781778;
+float bias_AND = -0.15268153;
+
+
+// Entradas principales
+int entradas[4][2] = {
+  {0, 0},
+  {0, 1},
+  {1, 0},
+  {1, 1}
+};
+
+
+// Resultados esperados OR
+int salidasOR[4] = {
+  0,
+  1,
+  1,
+  1
+};
+
+
+// Resultados esperados NAND
+int salidasNAND[4] = {
+  1,
+  1,
+  1,
+  0
+};
+
+
+// Resultados esperados AND
+// Para las entradas generadas por OR y NAND
+int salidasAND[4] = {
+  0,
+  1,
+  1,
+  0
+};
+
+
+void setup() {
+
+  Serial.begin(9600);
+
+  Serial.println("======================================");
+  Serial.println("ENTRENAMIENTO RED XOR");
+  Serial.println("======================================");
+
+  // Entrenar OR
+  entrenarPerceptron(
+    "OR",
+    entradas,
+    salidasOR,
+    w1_OR,
+    w2_OR,
+    bias_OR
+  );
+
+  // Entrenar NAND
+  entrenarPerceptron(
+    "NAND",
+    entradas,
+    salidasNAND,
+    w1_NAND,
+    w2_NAND,
+    bias_NAND
+  );
+
+
+  // ---------------------------------------------
+  // Generamos las entradas para la tercera neurona
+  // utilizando las salidas de OR y NAND
+  // ---------------------------------------------
+
+  int entradasAND[4][2];
+
+  for (int i = 0; i < 4; i++) {
+
+    int x1 = entradas[i][0];
+    int x2 = entradas[i][1];
+
+    int salidaOR =
+      activar(
+        x1 * w1_OR +
+        x2 * w2_OR +
+        bias_OR
+      );
+
+    int salidaNAND =
+      activar(
+        x1 * w1_NAND +
+        x2 * w2_NAND +
+        bias_NAND
+      );
+
+    entradasAND[i][0] = salidaOR;
+    entradasAND[i][1] = salidaNAND;
+  }
+
+
+  // Entrenar tercera neurona
+  entrenarPerceptron(
+    "AND SALIDA",
+    entradasAND,
+    salidasAND,
+    w1_AND,
+    w2_AND,
+    bias_AND
+  );
+
+
+  // =====================================
+  // MOSTRAR TODOS LOS PESOS
+  // =====================================
+
+  Serial.println();
+  Serial.println("======================================");
+  Serial.println("PESOS FINALES");
+  Serial.println("======================================");
+
+  Serial.println();
+
+  Serial.println("NEURONA OR:");
+
+  Serial.print("w1 = ");
+  Serial.println(w1_OR, 8);
+
+  Serial.print("w2 = ");
+  Serial.println(w2_OR, 8);
+
+  Serial.print("bias = ");
+  Serial.println(bias_OR, 8);
+
+
+  Serial.println();
+
+  Serial.println("NEURONA NAND:");
+
+  Serial.print("w1 = ");
+  Serial.println(w1_NAND, 8);
+
+  Serial.print("w2 = ");
+  Serial.println(w2_NAND, 8);
+
+  Serial.print("bias = ");
+  Serial.println(bias_NAND, 8);
+
+
+  Serial.println();
+
+  Serial.println("NEURONA AND:");
+
+  Serial.print("w1 = ");
+  Serial.println(w1_AND, 8);
+
+  Serial.print("w2 = ");
+  Serial.println(w2_AND, 8);
+
+  Serial.print("bias = ");
+  Serial.println(bias_AND, 8);
+
+
+  // =====================================
+  // VALIDACIÓN COMPLETA XOR
+  // =====================================
+
+  Serial.println();
+  Serial.println("======================================");
+  Serial.println("VALIDACION XOR");
+  Serial.println("======================================");
+
+  for (int i = 0; i < 4; i++) {
+
+    int x1 = entradas[i][0];
+    int x2 = entradas[i][1];
+
+
+    // Primera neurona
+    int h1 = activar(
+      x1 * w1_OR +
+      x2 * w2_OR +
+      bias_OR
+    );
+
+
+    // Segunda neurona
+    int h2 = activar(
+      x1 * w1_NAND +
+      x2 * w2_NAND +
+      bias_NAND
+    );
+
+
+    // Tercera neurona
+    int salidaXOR = activar(
+      h1 * w1_AND +
+      h2 * w2_AND +
+      bias_AND
+    );
+
+
+    Serial.print("Entrada: ");
+
+    Serial.print(x1);
+
+    Serial.print(", ");
+
+    Serial.print(x2);
+
+    Serial.print(" | OR: ");
+
+    Serial.print(h1);
+
+    Serial.print(" | NAND: ");
+
+    Serial.print(h2);
+
+    Serial.print(" | XOR: ");
+
+    Serial.println(salidaXOR);
+  }
+}
+
+
+void loop() {
+
+}
+
+
+// ======================================================
+// FUNCIÓN DE ENTRENAMIENTO
+// ======================================================
+
+void entrenarPerceptron(
+  const char* nombre,
+  int datos[4][2],
+  int objetivos[4],
+  float &w1,
+  float &w2,
+  float &bias
+) {
+
+  bool entrenado = false;
+
+  int epocas = 0;
+
+
+  while (!entrenado && epocas < 1000) {
+
+    entrenado = true;
+
+
+    for (int i = 0; i < 4; i++) {
+
+      int x1 = datos[i][0];
+
+      int x2 = datos[i][1];
+
+      int target = objetivos[i];
+
+
+      // Suma ponderada
+      float suma =
+        (x1 * w1) +
+        (x2 * w2) +
+        bias;
+
+
+      // Salida
+      int y = activar(suma);
+
+
+      // Error
+      int error = target - y;
+
+
+      // Actualización de pesos
+      w1 += alpha * error * x1;
+
+      w2 += alpha * error * x2;
+
+      bias += alpha * error;
+
+
+      if (error != 0) {
+
+        entrenado = false;
+      }
+    }
+
+
+    epocas++;
+  }
+
+
+  Serial.println();
+
+  Serial.print("Perceptron ");
+
+  Serial.print(nombre);
+
+  Serial.print(" entrenado en ");
+
+  Serial.print(epocas);
+
+  Serial.println(" epocas.");
+}
+
+
+// ======================================================
+// FUNCIÓN DE ACTIVACIÓN
+// ======================================================
+
+int activar(float suma) {
+
+  return (suma >= 0) ? 1 : 0;
+}
