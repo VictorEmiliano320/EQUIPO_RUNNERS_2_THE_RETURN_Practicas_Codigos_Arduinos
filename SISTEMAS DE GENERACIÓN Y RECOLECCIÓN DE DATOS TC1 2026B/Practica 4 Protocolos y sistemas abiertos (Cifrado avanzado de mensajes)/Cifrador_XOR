@@ -1,0 +1,49 @@
+const byte CLAVE = 0x5A;  // 01011010 en binario
+
+void setup() {
+  Serial.begin(9600);
+  Serial.println("=== CIFRADO) ===");
+  Serial.print("Clave XOR usada: 0x");
+  Serial.print(CLAVE, HEX);
+  Serial.print(" = ");
+  imprimirBinario(CLAVE);
+  Serial.println();
+  Serial.println("Ingresa UNA letra para cifrar:");
+}
+
+void loop() {
+  if (Serial.available() > 0) {
+    char letra = Serial.read();
+
+    if (letra == '\n' || letra == '\r') return;
+
+    // 1) Cifrar con XOR
+    byte cifrado = letra ^ CLAVE;
+
+    Serial.print("Letra original: ");
+    Serial.println(letra);
+    Serial.print("ASCII original: ");
+    Serial.print((int)letra);
+    Serial.print("  -> binario: ");
+    imprimirBinario((byte)letra);
+    Serial.println();
+
+    Serial.print("Cifrado XOR:    ");
+    Serial.print(cifrado);
+    Serial.print("  -> binario: ");
+    imprimirBinario(cifrado);
+    Serial.println();
+
+    Serial.print("Bits cifrados:  ");
+    imprimirBinario(cifrado);
+    Serial.println();
+    Serial.println("------------------------");
+  }
+}
+
+// Imprime un byte como 8 bits (MSB primero)
+void imprimirBinario(byte valor) {
+  for (int i = 7; i >= 0; i--) {
+    Serial.print((valor >> i) & 1);
+  }
+}
