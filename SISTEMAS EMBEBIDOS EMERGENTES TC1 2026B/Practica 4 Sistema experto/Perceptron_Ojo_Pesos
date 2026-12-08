@@ -1,0 +1,188 @@
+
+/*
+  PROYECTO: Sistema experto orientativo para conjuntivitis
+  VERSION 1: Pesos y puntuaciones iniciales
+
+  IMPORTANTE:
+  Los pesos son valores experimentales para una practica academica.
+  No representan un modelo clinico validado.
+*/
+
+const int NUM_ENTRADAS = 10;
+const int NUM_NEURONAS = 4;
+
+// Orden de las neuronas de salida
+const char* nombresNeuronas[NUM_NEURONAS] = {
+  "Patron viral",
+  "Patron bacteriano",
+  "Patron alergico",
+  "Senales de alarma"
+};
+
+/*
+  Orden de las entradas:
+  x[0] = Pregunta 1: enrojecimiento
+  x[1] = Pregunta 2: tipo de secrecion
+  x[2] = Pregunta 3: picazon
+  x[3] = Pregunta 4: costras al despertar
+  x[4] = Pregunta 5: duracion
+  x[5] = Pregunta 6: dolor
+  x[6] = Pregunta 7: alteracion visual
+  x[7] = Pregunta 8: sensibilidad a la luz
+  x[8] = Pregunta 9: lentes, lesion o exposicion
+  x[9] = Pregunta 10: antecedentes recientes
+
+  Codificacion simplificada:
+  Se explica debajo del codigo.
+*/
+
+// PESOS INICIALES: 4 neuronas x 10 entradas
+const float PESOS[NUM_NEURONAS][NUM_ENTRADAS] = {
+
+  // PATRON VIRAL
+  {
+     0.60, -1.00,  0.10,  0.10,  0.20,
+    -0.30, -0.50, -0.30, -0.50,  1.00
+  },
+
+  // PATRON BACTERIANO
+  {
+     0.40,  1.00,  0.00,  0.70,  0.20,
+    -0.30, -0.50, -0.40, -0.40,  0.00
+  },
+
+  // PATRON ALERGICO
+  {
+     0.50, -0.20,  1.00, -0.20,  0.10,
+    -0.50, -0.70, -0.50, -0.40, -1.00
+  },
+
+  // SENALES DE ALARMA
+  {
+     0.00,  0.00,  0.00,  0.00,  0.10,
+     1.50,  2.50,  2.00,  2.00,  0.00
+  }
+};
+
+// Sesgo o bias de cada neurona
+const float BIAS[NUM_NEURONAS] = {
+  -0.25,  // Viral
+  -0.35,  // Bacteriana
+  -0.35,  // Alergica
+  -1.00   // Alarma
+};
+
+/*
+  RESPUESTAS DE PRUEBA
+
+  Por ahora todas estan en cero.
+  En el siguiente codigo se conectaran con las respuestas
+  reales del cuestionario.
+*/
+float x[NUM_ENTRADAS] = {
+  0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0
+};
+
+// Calcular la suma ponderada de una neurona
+float calcularPuntuacion(int neurona) {
+  float suma = BIAS[neurona];
+
+  for (int i = 0; i < NUM_ENTRADAS; i++) {
+    suma += PESOS[neurona][i] * x[i];
+  }
+
+  return suma;
+}
+
+// Revisar si existen senales que requieren atencion
+bool haySenalesDeAlarma() {
+
+  // Dolor moderado o intenso
+  if (x[5] >= 0.66) {
+    return true;
+  }
+
+  // Alteracion persistente de la vision
+  if (x[6] >= 1.0) {
+    return true;
+  }
+
+  // Sensibilidad intensa a la luz
+  if (x[7] >= 1.0) {
+    return true;
+  }
+
+  // Lesion, cuerpo extrano o exposicion quimica
+  if (x[8] >= 0.66) {
+    return true;
+  }
+
+  // Ojo rojo en una persona que usa lentes de contacto
+  if (x[0] > 0 && x[8] >= 0.33) {
+    return true;
+  }
+
+  return false;
+}
+
+void setup() {
+  Serial.begin(115200);
+  delay(1000);
+
+  Serial.println();
+  Serial.println("====================================");
+  Serial.println(" SISTEMA EXPERTO DE CONJUNTIVITIS");
+  Serial.println(" Version 1: Pesos iniciales");
+  Serial.println("====================================");
+
+  Serial.println("\nPESOS CONFIGURADOS:");
+
+  for (int n = 0; n < NUM_NEURONAS; n++) {
+    Serial.println();
+    Serial.println(nombresNeuronas[n]);
+
+    for (int i = 0; i < NUM_ENTRADAS; i++) {
+      Serial.print("  Peso P");
+      Serial.print(i + 1);
+      Serial.print(": ");
+      Serial.println(PESOS[n][i], 2);
+    }
+
+    Serial.print("  Bias: ");
+    Serial.println(BIAS[n], 2);
+  }
+
+  Serial.println("\nPUNTUACIONES DE PRUEBA:");
+
+  for (int n = 0; n < NUM_NEURONAS; n++) {
+    Serial.print(nombresNeuronas[n]);
+    Serial.print(": ");
+    Serial.println(calcularPuntuacion(n), 3);
+  }
+
+  Serial.println("\nREVISION DE SEGURIDAD:");
+
+  if (haySenalesDeAlarma()) {
+    Serial.println(
+      "Se detectaron senales de alarma."
+    );
+    Serial.println(
+      "Se requiere valoracion medica."
+    );
+  } else {
+    Serial.println(
+      "No se activo la regla de alarma con estas entradas."
+    );
+  }
+
+  Serial.println("\nFin de la prueba de pesos.");
+  Serial.println(
+    "Las puntuaciones no son probabilidades ni diagnosticos."
+  );
+}
+
+void loop() {
+  // Este primer programa solo prueba los pesos.
+  // La captura de respuestas se agregara posteriormente.
+}
