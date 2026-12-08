@@ -1,0 +1,176 @@
+/*void setup() {
+  pinMode(13, OUTPUT);
+  pinMode(5, INPUT);
+}
+
+void loop() {
+  if (digitalRead(5)) {
+    digitalWrite(13, HIGH);
+  } else {
+    digitalWrite(13, LOW);
+  }
+}
+*/
+// Programa: Lectura de pin 2 y reflejo en pin 13
+
+void setup() {
+  pinMode(2, INPUT);      // Configura el pin 2 como entrada digital
+  pinMode(13, OUTPUT);    // Configura el pin 13 como salida digital
+}
+
+void loop() {
+  int valor = digitalRead(2);   // Lee el estado del pin 2 (HIGH o LOW)
+  digitalWrite(13, valor);      // Escribe ese mismo valor en el pin 13
+}
+/*
+// 1. Declarar el pin del botón y la variable contadora
+const int pinBoton = 2;
+int contadorInteracciones = 0; 
+int estadoBotonActual;
+int estadoBotonAnterior = LOW;
+
+void setup() {
+  // 2. Iniciar la comunicación de la consola (Monitor Serie)
+  Serial.begin(9600);
+  pinMode(pinBoton, INPUT);
+  pinMode(13, OUTPUT);
+}
+
+void loop() {
+  // Leer el estado actual del botón
+  estadoBotonActual = digitalRead(pinBoton);
+
+  // 3. Detectar el cambio de estado (cuando se presiona)
+  if (estadoBotonActual == HIGH && estadoBotonAnterior == LOW) {
+    contadorInteracciones++; // Incrementar el contador en 1
+    
+    // 4. Mostrar el resultado en la consola
+    Serial.print("Numero de interacciones: ");
+    Serial.println(contadorInteracciones);
+    
+    delay(50); // Pequeño debounce para evitar falsas lecturas
+  }
+  
+  int valor = digitalRead(2);   // Lee el estado del pin 2 (HIGH o LOW)
+  digitalWrite(13, valor);
+
+  // Guardar el estado actual para la próxima iteración
+  estadoBotonAnterior = estadoBotonActual;
+}
+
+const int pulsePin = 2;
+int pulseCount = 0;
+unsigned long lastTime = 0;
+unsigned long interval = 1000; // 1 segundo
+
+// Variables para detectar flancos
+int lastState = LOW;
+int currentState = LOW;
+
+void setup() {
+  Serial.begin(9600);
+  pinMode(pulsePin, INPUT_PULLUP); // Pull-up para evitar ruido
+  
+  // Lee el estado inicial
+  lastState = digitalRead(pulsePin);
+  lastTime = millis();
+  
+  Serial.println("Sistema iniciado (SIN interrupciones)");
+  Serial.println("-------------------------------------");
+}
+
+void loop() {
+  unsigned long currentTime = millis();
+  
+  // Lee el estado actual del pin
+  currentState = digitalRead(pulsePin);
+  
+  // Detecta flanco de subida (LOW -> HIGH)
+  if (lastState == LOW && currentState == HIGH) {
+    pulseCount++; // Incrementa contador
+  }
+  
+  // Actualiza el estado anterior
+  lastState = currentState;
+  
+  // Cada intervalo, calcula y muestra los PPM
+  if (currentTime - lastTime >= interval) {
+    // Calcula pulsos por minuto
+    float pulsesPerMinute = (pulseCount * 60.0);
+    
+    // Muestra resultados
+    Serial.print("Pulsos en 1s: ");
+    Serial.print(pulseCount);
+    Serial.print(" | PPM: ");
+    Serial.println(pulsesPerMinute);
+    
+    // Reinicia el contador para el siguiente intervalo
+    pulseCount = 0;
+    lastTime = currentTime;
+  }
+}
+
+// Ejemplo: Manejo de interrupciones en Arduino Uno
+// Pin de interrupci n (INT0 corresponde al pin digital 2 en Arduino Uno)
+const int interruptPin = 2;
+// Variable que cambia cuando ocurre la interrupci n
+volatile int contador = 0;
+
+// Funci n que se ejecuta al detectar la interrupci n
+void ISR_incrementarContador() {
+contador++;
+}
+void setup() {
+// Configurar pin como entrada con resistencia pullup interna
+pinMode(interruptPin, INPUT_PULLUP);
+// Iniciar comunicaci n serial
+Serial.begin(9600);
+// Asociar la interrupci n al pin 2
+// attachInterrupt(digitalPinToInterrupt(pin), funci n, modo)
+attachInterrupt(digitalPinToInterrupt(interruptPin),
+ISR_incrementarContador, FALLING);
+}
+void loop() {
+// Mostrar el valor del contador cada segundo
+Serial.print("Contador de interrupciones: ");
+Serial.println(contador);
+delay(1000);
+}
+
+
+
+// Programa: Contador de pulsaciones por segundo usando interrupciones
+// Botón conectado al pin digital 3 (INT1 en Arduino Uno)
+
+const int botonPin = 3;       // Pin del botón
+volatile int contador = 0;    // Contador de pulsaciones (volatile por ISR)
+unsigned long tiempoAnterior = 0;
+
+void ISR_contarPulsacion() {
+  contador++;
+}
+
+void setup() {
+  pinMode(botonPin, INPUT_PULLUP); // Configurar pin como entrada con resistencia interna
+  Serial.begin(9600);
+  pinMode(13, OUTPUT);    // Configura el pin 13 como salida digital
+
+  // Asociar interrupción al pin 3 (INT1)
+  attachInterrupt(digitalPinToInterrupt(botonPin), ISR_contarPulsacion, FALLING);
+}
+
+void loop() {
+  unsigned long tiempoActual = millis();
+  int valor = digitalRead(3);   // Lee el estado del pin 2 (HIGH o LOW)
+  digitalWrite(13, valor);      // Escribe ese mismo valor en el pin 13
+
+  // Cada segundo mostrar el número de pulsaciones
+  if (tiempoActual - tiempoAnterior >= 1000) {
+    Serial.print("Pulsaciones por segundo: ");
+    Serial.println(contador);
+
+    // Reiniciar contador y tiempo
+    contador = 0;
+    tiempoAnterior = tiempoActual;
+  }
+}*/
