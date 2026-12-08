@@ -1,0 +1,104 @@
+#include <Wire.h>
+
+#define I2C_ADDRESS 8
+
+#define MAX_MENSAJE 32
+
+char mensajeRecibido[MAX_MENSAJE];
+char respuesta[MAX_MENSAJE];
+
+volatile bool mensajeNuevo = false;
+
+void recibirEvento(int cantidad)
+{
+  int i = 0;
+
+  while (Wire.available())
+  {
+    if (i < MAX_MENSAJE - 1)
+    {
+      mensajeRecibido[i++] =
+          Wire.read();
+    }
+    else
+    {
+      Wire.read();
+    }
+  }
+
+  mensajeRecibido[i] = '\0';
+
+  mensajeNuevo = true;
+}
+
+void enviarRespuesta()
+{
+  Wire.write(
+      (uint8_t*)respuesta,
+      strlen(respuesta) + 1
+  );
+}
+
+void setup()
+{
+  Serial.begin(9600);
+
+  Wire.begin(I2C_ADDRESS);
+
+  Wire.onReceive(
+      recibirEvento);
+
+  Wire.onRequest(
+      enviarRespuesta);
+
+  strcpy(
+      respuesta,
+      "Arduino listo");
+
+  Serial.println();
+  Serial.println(
+      "================================");
+  Serial.println(
+      "ARDUINO UNO ESCLAVO I2C");
+  Serial.println(
+      "================================");
+}
+
+void loop()
+{
+  if (mensajeNuevo)
+  {
+    mensajeNuevo = false;
+
+    Serial.print(
+        "Recibido -> ");
+
+    Serial.println(
+        mensajeRecibido);
+
+    if (strcmp(
+            mensajeRecibido,
+            "LEDON") == 0)
+    {
+      strcpy(
+          respuesta,
+          "LED ENCENDIDO");
+    }
+    else if (strcmp(
+                 mensajeRecibido,
+                 "LEDOFF") == 0)
+    {
+      strcpy(
+          respuesta,
+          "LED APAGADO");
+    }
+    else
+    {
+      snprintf(
+          respuesta,
+          sizeof(respuesta),
+          "OK:%s",
+          mensajeRecibido);
+    }
+  }
+}
