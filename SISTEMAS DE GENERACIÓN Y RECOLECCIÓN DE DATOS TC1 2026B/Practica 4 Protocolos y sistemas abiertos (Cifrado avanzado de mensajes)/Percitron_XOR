@@ -1,0 +1,170 @@
+// ======================================================
+// RED DE PERCEPTRONES PARA XOR
+//
+// Entrada 1 -> Pin 2
+// Entrada 2 -> Pin 3
+// Salida    -> Pin 13
+//
+// XOR = AND(OR(x1,x2), NAND(x1,x2))
+// ======================================================
+
+const int entrada1 = 2;
+const int entrada2 = 3;
+
+const int salida = 13;
+
+
+// ======================================================
+// PESOS NEURONA 1 - OR
+// ======================================================
+
+// Sustituir por los valores obtenidos
+// en el programa de entrenamiento
+
+const float pesoOR1 = 1.1316;
+const float pesoOR2 = 1.1781;
+
+const float biasOR = -0.1526;
+
+
+// ======================================================
+// PESOS NEURONA 2 - NAND
+// ======================================================
+
+const float pesoNAND1 = -0.1683;
+const float pesoNAND2 = -0.1218;
+
+const float biasNAND = 0.2473;
+
+
+// ======================================================
+// PESOS NEURONA 3 - AND
+// ======================================================
+
+const float pesoAND1 = 0.8316;
+const float pesoAND2 = 0.7781;
+
+const float biasAND = -0.8516;
+
+
+void setup() {
+
+  pinMode(entrada1, INPUT);
+
+  pinMode(entrada2, INPUT);
+
+  pinMode(salida, OUTPUT);
+
+
+  Serial.begin(9600);
+
+
+  Serial.println("Sistema XOR iniciado");
+}
+
+
+void loop() {
+
+  // Leer entradas
+  int valor1 = digitalRead(entrada1);
+
+  int valor2 = digitalRead(entrada2);
+
+
+  // ==========================================
+  // NEURONA 1
+  // OR
+  // ==========================================
+
+  float sumaOR =
+    (valor1 * pesoOR1) +
+    (valor2 * pesoOR2) +
+    biasOR;
+
+
+  int salidaOR = activar(sumaOR);
+
+
+  // ==========================================
+  // NEURONA 2
+  // NAND
+  // ==========================================
+
+  float sumaNAND =
+    (valor1 * pesoNAND1) +
+    (valor2 * pesoNAND2) +
+    biasNAND;
+
+
+  int salidaNAND = activar(sumaNAND);
+
+
+  // ==========================================
+  // NEURONA 3
+  // AND
+  // ==========================================
+
+  float sumaAND =
+    (salidaOR * pesoAND1) +
+    (salidaNAND * pesoAND2) +
+    biasAND;
+
+
+  int resultadoXOR = activar(sumaAND);
+
+
+  // ==========================================
+  // MONITOR SERIAL
+  // ==========================================
+
+  Serial.print("X1: ");
+
+  Serial.print(valor1);
+
+
+  Serial.print(" | X2: ");
+
+  Serial.print(valor2);
+
+
+  Serial.print(" | OR: ");
+
+  Serial.print(salidaOR);
+
+
+  Serial.print(" | NAND: ");
+
+  Serial.print(salidaNAND);
+
+
+  Serial.print(" | XOR: ");
+
+  Serial.println(resultadoXOR);
+
+
+  // ==========================================
+  // LED DE SALIDA
+  // ==========================================
+
+  if (resultadoXOR == 1) {
+
+    digitalWrite(salida, HIGH);
+
+  } else {
+
+    digitalWrite(salida, LOW);
+  }
+
+
+  delay(100);
+}
+
+
+// ======================================================
+// FUNCIÓN DE ACTIVACIÓN
+// ======================================================
+
+int activar(float suma) {
+
+  return (suma >= 0) ? 1 : 0;
+}
