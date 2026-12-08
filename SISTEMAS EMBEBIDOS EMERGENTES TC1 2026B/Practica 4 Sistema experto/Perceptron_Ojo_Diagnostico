@@ -1,0 +1,602 @@
+
+/*
+  PROYECTO: Sistema experto orientativo de conjuntivitis
+  VERSION 2: Captura de respuestas y evaluacion
+
+  IMPORTANTE:
+  - Pesos experimentales, definidos manualmente.
+  - No es un modelo entrenado ni validado clinicamente.
+  - No confirma enfermedades ni sustituye a un profesional.
+  - Las señales de alarma tienen prioridad sobre las puntuaciones.
+*/
+
+const int NUM_ENTRADAS = 10;
+const int NUM_NEURONAS = 4;
+
+const float UMBRAL_PATRON = 0.75;
+
+const char* nombresNeuronas[NUM_NEURONAS] = {
+  "Patron viral",
+  "Patron bacteriano",
+  "Patron alergico",
+  "Senales de alarma"
+};
+
+/*
+  ENTRADAS:
+  x[0] = Enrojecimiento
+  x[1] = Tipo de secrecion
+  x[2] = Picazon
+  x[3] = Costras al despertar
+  x[4] = Duracion
+  x[5] = Dolor
+  x[6] = Alteracion visual
+  x[7] = Sensibilidad a la luz
+  x[8] = Lentes, lesion o exposicion quimica
+  x[9] = Antecedentes recientes
+*/
+
+const float PESOS[NUM_NEURONAS][NUM_ENTRADAS] = {
+
+  // NEURONA 1: PATRON VIRAL
+  {
+     0.60, -1.00,  0.10,  0.10,  0.20,
+    -0.30, -0.50, -0.30, -0.50,  1.00
+  },
+
+  // NEURONA 2: PATRON BACTERIANO
+  {
+     0.40,  1.00,  0.00,  0.70,  0.20,
+    -0.30, -0.50, -0.40, -0.40,  0.00
+  },
+
+  // NEURONA 3: PATRON ALERGICO
+  {
+     0.50, -0.20,  1.00, -0.20,  0.10,
+    -0.50, -0.70, -0.50, -0.40, -1.00
+  },
+
+  // NEURONA 4: SENAL DE ALARMA
+  {
+     0.00,  0.00,  0.00,  0.00,  0.10,
+     1.50,  2.50,  2.00,  2.00,  0.00
+  }
+};
+
+const float BIAS[NUM_NEURONAS] = {
+  -0.25,
+  -0.35,
+  -0.35,
+  -1.00
+};
+
+float x[NUM_ENTRADAS] = {0};
+float puntuaciones[NUM_NEURONAS] = {0};
+
+bool antecedentesMixtos = false;
+
+
+// ------------------------------------------
+// CAPTURA DE UNA OPCION DESDE EL MONITOR SERIE
+// ------------------------------------------
+
+int leerOpcion(
+  const char* pregunta,
+  const char* opciones[],
+  int cantidad
+) {
+  while (true) {
+
+    Serial.println();
+    Serial.println(pregunta);
+
+    for (int i = 0; i < cantidad; i++) {
+      Serial.print(i + 1);
+      Serial.print(") ");
+      Serial.println(opciones[i]);
+    }
+
+    Serial.print("Selecciona una opcion (1-");
+    Serial.print(cantidad);
+    Serial.println("): ");
+
+    while (Serial.available() == 0) {
+      delay(10);
+    }
+
+    String entrada = Serial.readStringUntil('\n');
+    entrada.trim();
+
+    int seleccion = entrada.toInt();
+
+    if (seleccion >= 1 && seleccion <= cantidad) {
+      return seleccion;
+    }
+
+    Serial.println(
+      "Entrada invalida. Introduce uno de los numeros indicados."
+    );
+  }
+}
+
+
+// ------------------------------------------
+// CAPTURAR LAS 10 PREGUNTAS
+// ------------------------------------------
+
+void capturarRespuestas() {
+
+  const char* p1[] = {
+    "No presenta enrojecimiento",
+    "Enrojecimiento en un ojo",
+    "Enrojecimiento en ambos ojos"
+  };
+
+  const char* p2[] = {
+    "No presenta secrecion",
+    "Secrecion acuosa o transparente",
+    "Secrecion espesa amarilla o verdosa",
+    "No esta seguro/a"
+  };
+
+  const char* p3[] = {
+    "No presenta picazon",
+    "Picazon leve",
+    "Picazon intensa"
+  };
+
+  const char* p4[] = {
+    "No presenta costras",
+    "Costras leves al despertar",
+    "Bastantes costras al despertar"
+  };
+
+  const char* p5[] = {
+    "Los sintomas comenzaron hoy",
+    "Hace entre 2 y 3 dias",
+    "Hace entre 4 y 7 dias",
+    "Hace mas de 7 dias"
+  };
+
+  const char* p6[] = {
+    "No tiene dolor o solo molestias leves",
+    "Dolor leve",
+    "Dolor moderado",
+    "Dolor intenso"
+  };
+
+  const char* p7[] = {
+    "No presenta alteracion visual",
+    "Vision borrosa que desaparece al parpadear o limpiar",
+    "Vision borrosa o disminuida persistente"
+  };
+
+  const char* p8[] = {
+    "No presenta molestias ante la luz",
+    "Sensibilidad leve a la luz",
+    "Sensibilidad intensa o dolor ante la luz"
+  };
+
+  const char* p9[] = {
+    "No presenta estos factores",
+    "Usa lentes de contacto",
+    "Lesion ocular o cuerpo extrano",
+    "Exposicion a una sustancia quimica"
+  };
+
+  const char* p10[] = {
+    "Ninguno de los antecedentes mencionados",
+    "Resfriado reciente o contacto con alguien con ojos rojos",
+    "Alergias conocidas, estornudos o secrecion nasal",
+    "Presenta antecedentes virales y alergicos"
+  };
+
+  Serial.println();
+  Serial.println("======================================");
+  Serial.println(" CAPTURA DEL CUESTIONARIO");
+  Serial.println("======================================");
+
+  Serial.println(
+    "Responde segun los sintomas que presenta la persona."
+  );
+
+  Serial.println(
+    "Si hay mas de un factor en la pregunta 9, selecciona el de mayor riesgo."
+  );
+
+  // PREGUNTA 1: ENROJECIMIENTO
+  int r = leerOpcion(
+    "P1. Presenta enrojecimiento en uno o ambos ojos?",
+    p1, 3
+  );
+
+  if (r == 1) x[0] = 0.0;
+  if (r == 2) x[0] = 0.5;
+  if (r == 3) x[0] = 1.0;
+
+
+  // PREGUNTA 2: SECRECION
+  r = leerOpcion(
+    "P2. Que tipo de secrecion presenta?",
+    p2, 4
+  );
+
+  if (r == 1) x[1] = 0.0;
+  if (r == 2) x[1] = -1.0;
+  if (r == 3) x[1] = 1.0;
+  if (r == 4) x[1] = 0.0;
+
+
+  // PREGUNTA 3: PICAZON
+  r = leerOpcion(
+    "P3. Siente picazon en los ojos?",
+    p3, 3
+  );
+
+  if (r == 1) x[2] = 0.0;
+  if (r == 2) x[2] = 0.5;
+  if (r == 3) x[2] = 1.0;
+
+
+  // PREGUNTA 4: COSTRAS
+  r = leerOpcion(
+    "P4. Tiene los parpados pegados o con costras al despertar?",
+    p4, 3
+  );
+
+  if (r == 1) x[3] = 0.0;
+  if (r == 2) x[3] = 0.5;
+  if (r == 3) x[3] = 1.0;
+
+
+  // PREGUNTA 5: DURACION
+  r = leerOpcion(
+    "P5. Desde cuando presenta los sintomas?",
+    p5, 4
+  );
+
+  if (r == 1) x[4] = 0.0;
+  if (r == 2) x[4] = 0.33;
+  if (r == 3) x[4] = 0.66;
+  if (r == 4) x[4] = 1.0;
+
+
+  // PREGUNTA 6: DOLOR
+  r = leerOpcion(
+    "P6. Que nivel de dolor siente?",
+    p6, 4
+  );
+
+  if (r == 1) x[5] = 0.0;
+  if (r == 2) x[5] = 0.33;
+  if (r == 3) x[5] = 0.66;
+  if (r == 4) x[5] = 1.0;
+
+
+  // PREGUNTA 7: VISION
+  r = leerOpcion(
+    "P7. Ha experimentado alteraciones en la vision?",
+    p7, 3
+  );
+
+  if (r == 1) x[6] = 0.0;
+  if (r == 2) x[6] = 0.5;
+  if (r == 3) x[6] = 1.0;
+
+
+  // PREGUNTA 8: SENSIBILIDAD A LA LUZ
+  r = leerOpcion(
+    "P8. La luz le causa molestias o dolor?",
+    p8, 3
+  );
+
+  if (r == 1) x[7] = 0.0;
+  if (r == 2) x[7] = 0.5;
+  if (r == 3) x[7] = 1.0;
+
+
+  // PREGUNTA 9: FACTORES DE RIESGO OCULAR
+  r = leerOpcion(
+    "P9. Usa lentes de contacto o sufrio una lesion/exposicion?",
+    p9, 4
+  );
+
+  if (r == 1) x[8] = 0.0;
+  if (r == 2) x[8] = 0.33;
+  if (r == 3) x[8] = 0.66;
+  if (r == 4) x[8] = 1.0;
+
+
+  // PREGUNTA 10: ANTECEDENTES
+  r = leerOpcion(
+    "P10. Presenta antecedentes virales o alergicos?",
+    p10, 4
+  );
+
+  if (r == 1) {
+    x[9] = 0.0;
+    antecedentesMixtos = false;
+  }
+
+  if (r == 2) {
+    x[9] = 1.0;
+    antecedentesMixtos = false;
+  }
+
+  if (r == 3) {
+    x[9] = -1.0;
+    antecedentesMixtos = false;
+  }
+
+  if (r == 4) {
+    x[9] = 0.0;
+    antecedentesMixtos = true;
+  }
+
+  Serial.println();
+  Serial.println("Cuestionario terminado.");
+}
+
+
+// ------------------------------------------
+// CALCULAR LA PUNTUACION DE UNA NEURONA
+// ------------------------------------------
+
+float calcularPuntuacion(int neurona) {
+
+  float suma = BIAS[neurona];
+
+  for (int i = 0; i < NUM_ENTRADAS; i++) {
+    suma += PESOS[neurona][i] * x[i];
+  }
+
+  return suma;
+}
+
+
+// ------------------------------------------
+// REGLAS DE SEGURIDAD
+// ------------------------------------------
+
+bool haySenalesDeAlarma() {
+
+  // Dolor moderado o intenso
+  if (x[5] >= 0.66) return true;
+
+  // Alteracion persistente de la vision
+  if (x[6] >= 1.0) return true;
+
+  // Sensibilidad intensa a la luz
+  if (x[7] >= 1.0) return true;
+
+  // Lesion, cuerpo extrano o exposicion quimica
+  if (x[8] >= 0.66) return true;
+
+  // Ojo rojo en persona que usa lentes de contacto
+  if (x[0] > 0.0 && x[8] >= 0.33) return true;
+
+  return false;
+}
+
+
+// ------------------------------------------
+// MOSTRAR RESULTADO DE SEGURIDAD
+// ------------------------------------------
+
+void mostrarAlarma() {
+
+  Serial.println();
+  Serial.println("======================================");
+  Serial.println(" ALERTA: REQUIERE VALORACION MEDICA");
+  Serial.println("======================================");
+
+  if (x[8] >= 0.99) {
+    Serial.println(
+      "Se reporto exposicion a una sustancia quimica."
+    );
+    Serial.println(
+      "Enjuaga inmediatamente el ojo con abundante agua limpia."
+    );
+    Serial.println(
+      "Busca atencion medica urgente y no esperes otro resultado."
+    );
+  } else if (x[8] >= 0.66) {
+    Serial.println(
+      "Se reporto lesion ocular o un cuerpo extrano."
+    );
+    Serial.println(
+      "Busca valoracion medica urgente."
+    );
+    Serial.println(
+      "No intentes retirar un objeto incrustado en el ojo."
+    );
+  } else if (x[0] > 0.0 && x[8] >= 0.33) {
+    Serial.println(
+      "Ojo rojo en una persona que usa lentes de contacto."
+    );
+    Serial.println(
+      "Retira los lentes y busca valoracion medica urgente hoy."
+    );
+  } else {
+    Serial.println(
+      "Se detecto dolor importante, alteracion persistente de la vision"
+    );
+    Serial.println(
+      "o sensibilidad intensa a la luz."
+    );
+    Serial.println(
+      "Busca valoracion medica urgente."
+    );
+  }
+
+  Serial.println(
+    "El sistema no emitira una clasificacion de conjuntivitis."
+  );
+}
+
+
+// ------------------------------------------
+// EVALUAR LAS RESPUESTAS
+// ------------------------------------------
+
+void evaluarRespuestas() {
+
+  Serial.println();
+  Serial.println("======================================");
+  Serial.println(" EVALUACION DE LAS RESPUESTAS");
+  Serial.println("======================================");
+
+  // Calcular las cuatro puntuaciones
+  for (int n = 0; n < NUM_NEURONAS; n++) {
+    puntuaciones[n] = calcularPuntuacion(n);
+  }
+
+  // Regla experimental para antecedentes mixtos
+  if (antecedentesMixtos) {
+    puntuaciones[0] += 1.0;
+    puntuaciones[2] += 1.0;
+  }
+
+  Serial.println("Puntuaciones obtenidas:");
+
+  for (int n = 0; n < NUM_NEURONAS; n++) {
+    Serial.print(nombresNeuronas[n]);
+    Serial.print(": ");
+    Serial.println(puntuaciones[n], 3);
+  }
+
+  // Las reglas de seguridad tienen prioridad
+  if (haySenalesDeAlarma()) {
+    mostrarAlarma();
+    return;
+  }
+
+  // Buscar la mayor puntuacion entre los tres patrones
+  int mejorNeurona = 0;
+
+  for (int n = 1; n < 3; n++) {
+    if (puntuaciones[n] > puntuaciones[mejorNeurona]) {
+      mejorNeurona = n;
+    }
+  }
+
+  float mejorPuntuacion = puntuaciones[mejorNeurona];
+
+  Serial.println();
+  Serial.println("======================================");
+  Serial.println(" RESULTADO ORIENTATIVO");
+  Serial.println("======================================");
+
+  // Evitar clasificar si no hay enrojecimiento
+  // o si la puntuacion es demasiado baja
+  if (x[0] <= 0.0 || mejorPuntuacion < UMBRAL_PATRON) {
+
+    Serial.println(
+      "Resultado inconcluso con las reglas actuales."
+    );
+
+    Serial.println(
+      "Las respuestas no permiten establecer un patron suficientemente compatible."
+    );
+
+    Serial.println(
+      "Se recomienda valoracion por un profesional de la salud."
+    );
+
+  } else {
+
+    Serial.print("Patron mas compatible de forma experimental: ");
+    Serial.println(nombresNeuronas[mejorNeurona]);
+
+    Serial.print("Puntuacion: ");
+    Serial.println(mejorPuntuacion, 3);
+
+    Serial.println(
+      "Esta puntuacion NO representa un porcentaje de probabilidad."
+    );
+
+    Serial.println(
+      "No confirma un diagnostico ni determina la causa real."
+    );
+
+    Serial.println(
+      "Consulta a un profesional para obtener una evaluacion clinica."
+    );
+  }
+
+  Serial.println("======================================");
+}
+
+
+// ------------------------------------------
+// INICIAR EL CUESTIONARIO
+// ------------------------------------------
+
+void ejecutarCuestionario() {
+
+  // Reiniciar las variables para una nueva persona
+  for (int i = 0; i < NUM_ENTRADAS; i++) {
+    x[i] = 0.0;
+  }
+
+  for (int n = 0; n < NUM_NEURONAS; n++) {
+    puntuaciones[n] = 0.0;
+  }
+
+  antecedentesMixtos = false;
+
+  Serial.println();
+  Serial.println("######################################");
+  Serial.println(" SISTEMA EXPERTO ORIENTATIVO");
+  Serial.println(" Evaluacion de sintomas oculares");
+  Serial.println("######################################");
+
+  Serial.println(
+    "Prototipo academico: no sustituye una consulta medica."
+  );
+
+  Serial.println(
+    "Si hay dolor intenso, perdida de vision o exposicion quimica,"
+  );
+
+  Serial.println(
+    "busca atencion urgente sin esperar el cuestionario."
+  );
+
+  capturarRespuestas();
+  evaluarRespuestas();
+
+  Serial.println();
+  Serial.println(
+    "Escribe R y presiona Enter para evaluar otra persona."
+  );
+}
+
+
+void setup() {
+
+  Serial.begin(115200);
+  Serial.setTimeout(30000);
+
+  delay(1500);
+
+  ejecutarCuestionario();
+}
+
+
+void loop() {
+
+  if (Serial.available() > 0) {
+
+    String comando = Serial.readStringUntil('\n');
+    comando.trim();
+
+    if (comando.equalsIgnoreCase("R")) {
+      ejecutarCuestionario();
+    } else if (comando.length() > 0) {
+      Serial.println(
+        "Comando no reconocido. Escribe R para reiniciar."
+      );
+    }
+  }
+}
