@@ -1,0 +1,200 @@
+
+// ============================================================
+// Perceptron simple - Entrenamiento con dataset de Diabetes
+// 100 muestras, 2 entradas (IMC, Glucosa), salida 0/1
+// Los datos y etiquetas se guardan en PROGMEM (Flash)
+// ============================================================
+#include <avr/pgmspace.h>
+
+// --- Parametros de entrenamiento ---
+float w1 = 0.0;
+float w2 = 0.0;
+float bias = 0.0;
+const float alpha = 0.01;
+const int EPOCAS_MAX = 500;
+const int N = 100;
+
+// --- Constantes de normalizacion (calculadas del dataset) ---
+const float MU_IMC = 26.7513;
+const float SD_IMC =  3.4524;
+const float MU_GLU = 120.4530;
+const float SD_GLU = 28.6701;
+
+// ============================================================
+// Datos originales (IMC, Glucosa) en PROGMEM
+// ============================================================
+const float datos[N][2] PROGMEM = {
+  // --- Clase 0: No diabeticos (50 muestras) ---
+  { 22.49,  95.12 }, { 24.14,  88.34 }, { 23.72,  92.45 }, { 21.87,  85.67 },
+  { 22.91,  97.56 }, { 23.45,  89.23 }, { 24.67,  93.78 }, { 22.34,  91.56 },
+  { 23.89,  87.45 }, { 24.56,  90.12 }, { 22.78,  94.67 }, { 23.12,  86.34 },
+  { 24.23,  92.89 }, { 23.56,  88.12 }, { 22.91,  95.34 }, { 23.67,  90.78 },
+  { 24.12,  89.45 }, { 23.34,  93.12 }, { 22.56,  87.89 }, { 23.78,  91.23 },
+  { 24.45,  88.67 }, { 23.89,  92.34 }, { 22.67,  90.12 }, { 23.45,  94.56 },
+  { 24.23,  89.78 }, { 23.12,  87.45 }, { 22.89,  93.67 }, { 23.56,  88.12 },
+  { 24.34,  91.89 }, { 23.78,  90.45 }, { 22.45,  92.12 }, { 23.67,  89.34 },
+  { 24.12,  93.78 }, { 23.89,  88.56 }, { 22.78,  91.23 }, { 23.45,  90.67 },
+  { 24.23,  92.34 }, { 23.12,  89.78 }, { 22.67,  94.12 }, { 23.56,  88.45 },
+  { 24.34,  91.67 }, { 23.78,  90.12 }, { 22.45,  93.56 }, { 23.67,  89.89 },
+  { 24.12,  92.45 }, { 23.89,  88.67 }, { 22.78,  91.34 }, { 23.45,  90.12 },
+  { 24.23,  93.56 }, { 23.12,  89.45 },
+
+  // --- Clase 1: Diabeticos (50 muestras) ---
+  { 30.12, 148.34 }, { 29.45, 152.67 }, { 31.23, 160.12 }, { 30.78, 149.89 },
+  { 29.67, 151.23 }, { 30.34, 155.67 }, { 31.12, 158.45 }, { 29.89, 150.12 },
+  { 30.56, 153.78 }, { 31.34, 159.23 }, { 29.78, 147.89 }, { 30.45, 154.12 },
+  { 31.23, 157.67 }, { 29.56, 149.34 }, { 30.12, 152.45 }, { 31.45, 160.78 },
+  { 29.67, 151.89 }, { 30.34, 155.12 }, { 31.12, 158.67 }, { 29.89, 150.45 },
+  { 30.56, 153.34 }, { 31.34, 159.78 }, { 29.78, 147.45 }, { 30.45, 154.67 },
+  { 31.23, 157.12 }, { 29.56, 149.89 }, { 30.12, 152.34 }, { 31.45, 160.12 },
+  { 29.67, 151.56 }, { 30.34, 155.89 }, { 31.12, 158.23 }, { 29.89, 150.67 },
+  { 30.56, 153.45 }, { 31.34, 159.12 }, { 29.78, 147.67 }, { 30.45, 154.34 },
+  { 31.23, 157.89 }, { 29.56, 149.12 }, { 30.12, 152.78 }, { 31.45, 160.34 },
+  { 29.67, 151.45 }, { 30.34, 155.23 }, { 31.12, 158.56 }, { 29.89, 150.89 },
+  { 30.56, 153.12 }, { 31.34, 159.45 }, { 29.78, 147.34 }, { 30.45, 154.89 },
+  { 31.23, 157.45 }, { 29.56, 149.67 }
+};
+
+// ============================================================
+// Etiquetas (0 = no diabetico, 1 = diabetico) en PROGMEM
+// ============================================================
+const uint8_t etiquetas[N] PROGMEM = {
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+  1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+  1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+  1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+  1, 1, 1, 1, 1, 1, 1, 1, 1, 1
+};
+
+// ============================================================
+// Funcion de activacion escalon
+// ============================================================
+int activar(float suma) {
+  return (suma >= 0.0) ? 1 : 0;
+}
+
+// ============================================================
+// Setup: entrenamiento + validacion + impresion de resultados
+// ============================================================
+void setup() {
+  Serial.begin(9600);
+  while (!Serial) { ; }
+  delay(300);
+
+  Serial.println(F("================================================="));
+  Serial.println(F(" Perceptron - Dataset Diabetes (100 muestras)"));
+  Serial.println(F("================================================="));
+  Serial.print(F("Epocas max: ")); Serial.println(EPOCAS_MAX);
+  Serial.print(F("Tasa aprendizaje (alpha): ")); Serial.println(alpha, 4);
+  Serial.println(F("Entrenando..."));
+
+  // --- Entrenamiento ---
+  int epoca_convergencia = -1;
+  unsigned long t_inicio = millis();
+
+  for (int ep = 0; ep < EPOCAS_MAX; ep++) {
+    int errores = 0;
+
+    for (int i = 0; i < N; i++) {
+      // 1. Leer datos originales desde Flash
+      float imc = pgm_read_float(&datos[i][0]);
+      float glu = pgm_read_float(&datos[i][1]);
+      int   target = pgm_read_byte(&etiquetas[i]);
+
+      // 2. Normalizar
+      float x1 = (imc - MU_IMC) / SD_IMC;
+      float x2 = (glu - MU_GLU) / SD_GLU;
+
+      // 3. Calcular salida y error
+      int y = activar(x1 * w1 + x2 * w2 + bias);
+      int error = target - y;
+
+      // 4. Actualizar pesos
+      w1   += alpha * error * x1;
+      w2   += alpha * error * x2;
+      bias += alpha * error;
+
+      if (error != 0) errores++;
+    }
+
+    if (errores == 0) {
+      epoca_convergencia = ep + 1;
+      break;
+    }
+  }
+
+  unsigned long t_fin = millis();
+
+  // --- Resultados del entrenamiento ---
+  Serial.println(F("-------------------------------------------------"));
+  if (epoca_convergencia > 0) {
+    Serial.print(F("Convergencia en epoca: "));
+    Serial.println(epoca_convergencia);
+  } else {
+    Serial.println(F("NO convergio (usa mas epocas o mas alpha)"));
+  }
+  Serial.print(F("Tiempo de entrenamiento: "));
+  Serial.print(t_fin - t_inicio);
+  Serial.println(F(" ms"));
+
+  // --- Validacion sobre el dataset completo ---
+  int aciertos = 0;
+  for (int i = 0; i < N; i++) {
+    float imc = pgm_read_float(&datos[i][0]);
+    float glu = pgm_read_float(&datos[i][1]);
+    int   target = pgm_read_byte(&etiquetas[i]);
+
+    float x1 = (imc - MU_IMC) / SD_IMC;
+    float x2 = (glu - MU_GLU) / SD_GLU;
+
+    int y = activar(x1 * w1 + x2 * w2 + bias);
+    if (y == target) aciertos++;
+  }
+  float exactitud = (aciertos * 100.0) / N;
+
+  Serial.print(F("Aciertos: ")); Serial.print(aciertos);
+  Serial.print(F(" / ")); Serial.println(N);
+  Serial.print(F("Exactitud: ")); Serial.print(exactitud, 2);
+  Serial.println(F(" %"));
+
+  // --- Ecuacion de la recta en escala original ---
+  // w1*((IMC-mu1)/s1) + w2*((Glu-mu2)/s2) + b = 0
+  // Despejando: Glucosa = m*IMC + c
+  float A = w1 / SD_IMC;
+  float B = w2 / SD_GLU;
+  float C = bias - w1 * MU_IMC / SD_IMC - w2 * MU_GLU / SD_GLU;
+  float m = -A / B;
+  float c = -C / B;
+
+  Serial.println(F("-------------------------------------------------"));
+  Serial.println(F("Ecuacion de la recta de separacion:"));
+  Serial.print(F("  Glucosa = ")); Serial.print(m, 4);
+  Serial.print(F(" * IMC + "));   Serial.println(c, 4);
+  Serial.println(F("-------------------------------------------------"));
+
+  // --- Bloque para copiar al codigo de la neurona ---
+  Serial.println(F(""));
+  Serial.println(F("========= COPIAR EN LA NEURONA ========="));
+  Serial.print(F("const float W1     = ")); Serial.print(w1, 6); Serial.println(F(";"));
+  Serial.print(F("const float W2     = ")); Serial.print(w2, 6); Serial.println(F(";"));
+  Serial.print(F("const float BIAS   = ")); Serial.print(bias, 6); Serial.println(F(";"));
+  Serial.print(F("const float MU_IMC = ")); Serial.print(MU_IMC, 4); Serial.println(F(";"));
+  Serial.print(F("const float SD_IMC = ")); Serial.print(SD_IMC, 4); Serial.println(F(";"));
+  Serial.print(F("const float MU_GLU = ")); Serial.print(MU_GLU, 4); Serial.println(F(";"));
+  Serial.print(F("const float SD_GLU = ")); Serial.print(SD_GLU, 4); Serial.println(F(";"));
+  Serial.println(F("========================================"));
+  Serial.println(F(""));
+  Serial.println(F("Entrenamiento finalizado. Listo para cargar la neurona."));
+}
+
+// ============================================================
+// Loop vacio (todo ocurre en setup)
+// ============================================================
+void loop() {
+  // Nada
+}
