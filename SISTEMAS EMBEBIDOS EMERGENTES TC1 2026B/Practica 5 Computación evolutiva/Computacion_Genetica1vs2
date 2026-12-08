@@ -1,0 +1,1061 @@
+
+/*
+=========================================================
+ ALGORITMO GENETICO UNIFICADO
+ COMPARACION DE DOS ECUACIONES
+ METODO ELITE vs METODO ALEATORIO
+=========================================================
+
+ ECUACION 1:
+ f(x) = -x^4 + 84x^3 - 2628x^2 + 35336x
+
+ ECUACION 2:
+ f(x) = -x^2 + 88x - 1260
+
+ CODIFICACION:
+ 6 bits enteros + 2 bits decimales
+ Rango: 0.00 a 63.75
+ Precision: 0.25
+
+=========================================================
+*/
+
+#include <Arduino.h>
+#include <math.h>
+#include <stdint.h>
+
+//=========================================================
+// CONFIGURACION GENERAL
+//=========================================================
+
+#define POBLACION 10
+#define ELITE 4
+#define BITS 8
+
+#define ECUACION_1 1
+#define ECUACION_2 2
+
+const float TASA_MUTACION = 15.0;
+
+int generacionesMax = 30;
+
+//=========================================================
+// ESTRUCTURA DEL INDIVIDUO
+//=========================================================
+
+struct Individuo {
+
+  uint8_t genes;
+
+  float x;
+
+  float aptitud;
+};
+
+//=========================================================
+// POBLACIONES
+//=========================================================
+
+uint8_t poblacionInicial[POBLACION];
+
+Individuo poblacion[POBLACION];
+
+Individuo poblacionNueva[POBLACION];
+
+// Resultados de los cuatro experimentos
+
+Individuo resultados[4];
+
+//=========================================================
+// MEJOR EQUILIBRIO ENTRE LAS DOS ECUACIONES
+//=========================================================
+
+struct ResultadoIntegral
+{
+  Individuo individuo;
+
+  const char* metodo;
+
+  byte ecuacion;
+
+  float errorVelocista;
+
+  float errorProgramador;
+
+  float brechaCompuesta;
+};
+
+ResultadoIntegral mejorIntegral;
+
+// Semilla utilizada para las pruebas
+
+unsigned long semillaEvolucion;
+
+//=========================================================
+// CONVERSION DE CROMOSOMA A DECIMAL
+//=========================================================
+
+float convertirDecimal(uint8_t genes) {
+
+  // 6 bits enteros y 2 bits decimales.
+  // Dividir entre 4 equivale a dividir
+  // los dos bits decimales entre 2^2.
+
+  return genes / 4.0;
+}
+
+//=========================================================
+// IMPRIMIR CROMOSOMA
+//=========================================================
+
+void imprimirCromosoma(uint8_t genes) {
+
+  for (int bit = 7; bit >= 0; bit--) {
+
+    Serial.print((genes >> bit) & 1);
+
+    // Separar los 6 bits enteros
+    // de los 2 bits decimales.
+
+    if (bit == 2) {
+      Serial.print(".");
+    }
+  }
+}
+
+//=========================================================
+// ECUACION 1
+//=========================================================
+
+float fitnessEcuacion1(float x) {
+
+  float x2 = x * x;
+  float x3 = x2 * x;
+  float x4 = x3 * x;
+
+  return -x4
+         + 84.0 * x3
+         - 2628.0 * x2
+         + 35336.0 * x;
+}
+
+//=========================================================
+// ECUACION 2
+//=========================================================
+
+float fitnessEcuacion2(float x) {
+
+  return -(x * x)
+         + 88.0 * x
+         - 1260.0;
+}
+
+//=========================================================
+// EVALUAR FUNCION
+//=========================================================
+
+float evaluarFuncion(byte ecuacion, float x) {
+
+  if (ecuacion == ECUACION_1) {
+
+    return fitnessEcuacion1(x);
+  }
+
+  return fitnessEcuacion2(x);
+}
+
+//=========================================================
+// OPTIMOS TEORICOS
+//=========================================================
+
+float obtenerOptimoX(byte ecuacion) {
+
+  if (ecuacion == ECUACION_1) {
+
+    return 14.3196607;
+  }
+
+  return 44.0;
+}
+
+//=========================================================
+// MEJOR X REPRESENTABLE
+//=========================================================
+
+float obtenerMejorXCodificable(byte ecuacion) {
+
+  if (ecuacion == ECUACION_1) {
+
+    return 14.25;
+  }
+
+  return 44.0;
+}
+
+//=========================================================
+// APTITUD MAXIMA REPRESENTABLE
+//=========================================================
+
+float obtenerMaximoCodificable(byte ecuacion) {
+
+  float x = obtenerMejorXCodificable(ecuacion);
+
+  return evaluarFuncion(ecuacion, x);
+}
+
+//=========================================================
+// EVALUAR POBLACION
+//=========================================================
+
+void evaluarPoblacion(byte ecuacion) {
+
+  for (int i = 0; i < POBLACION; i++) {
+
+    poblacion[i].x =
+      convertirDecimal(poblacion[i].genes);
+
+    poblacion[i].aptitud =
+      evaluarFuncion(
+        ecuacion,
+        poblacion[i].x
+      );
+  }
+}
+
+//=========================================================
+// ORDENAR POBLACION
+// MAYOR A MENOR APTITUD
+//=========================================================
+
+void ordenarPoblacion() {
+
+  for (int i = 0; i < POBLACION - 1; i++) {
+
+    for (int j = i + 1; j < POBLACION; j++) {
+
+      if (poblacion[j].aptitud >
+          poblacion[i].aptitud) {
+
+        Individuo temporal = poblacion[i];
+
+        poblacion[i] = poblacion[j];
+
+        poblacion[j] = temporal;
+      }
+    }
+  }
+}
+
+//=========================================================
+// CRUCE
+//=========================================================
+
+uint8_t cruzar(uint8_t padre1, uint8_t padre2) {
+
+  // Punto de cruce entre 1 y 7
+
+  int puntoCruce = random(1, BITS);
+
+  // Mascara para conservar los bits
+  // superiores del primer padre.
+
+  uint8_t mascara =
+    (uint8_t)(0xFF << (BITS - puntoCruce));
+
+  uint8_t complemento =
+    (uint8_t)(~mascara);
+
+  uint8_t hijo =
+    (padre1 & mascara) |
+    (padre2 & complemento);
+
+  return hijo;
+}
+
+//=========================================================
+// MUTACION
+//=========================================================
+
+void mutar(uint8_t &genes) {
+
+  for (int bit = 0; bit < BITS; bit++) {
+
+    if (random(100) < TASA_MUTACION) {
+
+      uint8_t mascara =
+        (uint8_t)(1U << bit);
+
+      genes ^= mascara;
+    }
+  }
+}
+
+//=========================================================
+// EVOLUCION METODO ELITE
+//=========================================================
+
+void evolucionElite() {
+
+  ordenarPoblacion();
+
+  // Conservar los mejores individuos
+
+  for (int i = 0; i < ELITE; i++) {
+
+    poblacionNueva[i] = poblacion[i];
+  }
+
+  // Generar los nuevos individuos
+
+  for (int i = ELITE; i < POBLACION; i++) {
+
+    int p1 = random(ELITE);
+
+    int p2 = random(ELITE);
+
+    poblacionNueva[i].genes =
+      cruzar(
+        poblacion[p1].genes,
+        poblacion[p2].genes
+      );
+
+    mutar(poblacionNueva[i].genes);
+  }
+
+  // Actualizar poblacion
+
+  for (int i = 0; i < POBLACION; i++) {
+
+    poblacion[i] = poblacionNueva[i];
+  }
+}
+
+//=========================================================
+// EVOLUCION METODO ALEATORIO
+//=========================================================
+
+void evolucionAleatoria() {
+
+  for (int i = 0; i < POBLACION; i++) {
+
+    int p1 = random(POBLACION);
+
+    int p2 = random(POBLACION);
+
+    poblacionNueva[i].genes =
+      cruzar(
+        poblacion[p1].genes,
+        poblacion[p2].genes
+      );
+
+    mutar(poblacionNueva[i].genes);
+  }
+
+  // Reemplazar toda la poblacion
+
+  for (int i = 0; i < POBLACION; i++) {
+
+    poblacion[i] = poblacionNueva[i];
+  }
+}
+
+//=========================================================
+// CALCULAR ERROR ABSOLUTO
+//=========================================================
+
+float calcularError(float x, byte ecuacion) {
+
+  return fabs(
+    x - obtenerOptimoX(ecuacion)
+  );
+}
+
+//=========================================================
+// CALCULAR BRECHA PORCENTUAL
+//=========================================================
+
+float calcularBrecha(float aptitud, byte ecuacion) {
+
+  float maximo =
+    obtenerMaximoCodificable(ecuacion);
+
+  float brecha =
+    ((maximo - aptitud) / fabs(maximo)) * 100.0;
+
+  if (brecha < 0) {
+    brecha = 0;
+  }
+
+  return brecha;
+}
+
+//=========================================================
+// IMPRIMIR INDIVIDUO
+//=========================================================
+
+void imprimirIndividuo(
+  Individuo individuo,
+  byte ecuacion
+) {
+
+  Serial.print(F("Cromosoma : "));
+
+  imprimirCromosoma(individuo.genes);
+
+  Serial.println();
+
+  Serial.print(F("X / Edad  : "));
+
+  Serial.println(individuo.x, 4);
+
+  Serial.print(F("Aptitud   : "));
+
+  Serial.println(individuo.aptitud, 4);
+
+  Serial.print(F("Error     : "));
+
+  Serial.println(
+    calcularError(individuo.x, ecuacion),
+    4
+  );
+
+  Serial.print(F("Brecha %  : "));
+
+  Serial.println(
+    calcularBrecha(individuo.aptitud, ecuacion),
+    6
+  );
+}
+
+//=========================================================
+// IMPRIMIR LOS CINCO MEJORES
+//=========================================================
+
+void imprimirPoblacion(byte ecuacion) {
+
+  for (int i = 0; i < 5; i++) {
+
+    Serial.print(i + 1);
+
+    Serial.print(F(") "));
+
+    imprimirCromosoma(poblacion[i].genes);
+
+    Serial.print(F("  X="));
+
+    Serial.print(poblacion[i].x, 4);
+
+    Serial.print(F("  APT="));
+
+    Serial.println(poblacion[i].aptitud, 4);
+  }
+}
+
+//=========================================================
+// EJECUTAR EXPERIMENTO
+//=========================================================
+
+void ejecutarExperimento(
+  byte ecuacion,
+  bool metodoElite,
+  unsigned long semilla,
+  Individuo &resultado
+) {
+
+  // Cada experimento inicia con la misma
+  // poblacion y la misma secuencia aleatoria.
+
+  randomSeed(semilla);
+
+  for (int i = 0; i < POBLACION; i++) {
+
+    poblacion[i].genes = poblacionInicial[i];
+  }
+
+  Individuo mejorHistorico;
+
+  bool inicializado = false;
+
+  Serial.println();
+
+  Serial.println(F("================================================="));
+
+  Serial.print(F("ECUACION "));
+
+  Serial.println(ecuacion);
+
+  if (metodoElite) {
+
+    Serial.println(F("METODO: ELITE"));
+
+  } else {
+
+    Serial.println(F("METODO: ALEATORIO"));
+  }
+
+  Serial.println(F("================================================="));
+
+  //===============================================
+  // CICLO DE GENERACIONES
+  //===============================================
+
+  for (int gen = 1; gen <= generacionesMax; gen++) {
+
+    evaluarPoblacion(ecuacion);
+
+    ordenarPoblacion();
+
+    // Actualizar mejor historico
+
+    if (!inicializado ||
+        poblacion[0].aptitud > mejorHistorico.aptitud) {
+
+      mejorHistorico = poblacion[0];
+
+      inicializado = true;
+    }
+
+    Serial.println();
+
+    Serial.println(F("---------------------------------------------"));
+
+    Serial.print(F("GENERACION "));
+
+    Serial.println(gen);
+
+    Serial.println(F("---------------------------------------------"));
+
+    imprimirPoblacion(ecuacion);
+
+    Serial.println();
+
+    Serial.print(F("MEJOR X ACTUAL: "));
+
+    Serial.println(poblacion[0].x, 4);
+
+    Serial.print(F("MEJOR APTITUD ACTUAL: "));
+
+    Serial.println(poblacion[0].aptitud, 4);
+
+    Serial.print(F("MEJOR X HISTORICO: "));
+
+    Serial.println(mejorHistorico.x, 4);
+
+    Serial.print(F("APTITUD HISTORICA: "));
+
+    Serial.println(mejorHistorico.aptitud, 4);
+
+    // No evolucionar despues de la ultima generacion
+
+    if (gen < generacionesMax) {
+
+      if (metodoElite) {
+
+        evolucionElite();
+
+      } else {
+
+        evolucionAleatoria();
+      }
+    }
+  }
+
+  //===============================================
+  // EVALUACION FINAL
+  //===============================================
+
+  evaluarPoblacion(ecuacion);
+
+  ordenarPoblacion();
+
+  if (poblacion[0].aptitud >
+      mejorHistorico.aptitud) {
+
+    mejorHistorico = poblacion[0];
+  }
+
+  resultado = mejorHistorico;
+
+  //===============================================
+  // RESULTADO DEL EXPERIMENTO
+  //===============================================
+
+  Serial.println();
+
+  Serial.println(F("============================================="));
+
+  Serial.println(F("MEJOR INDIVIDUO DEL EXPERIMENTO"));
+
+  Serial.println(F("============================================="));
+
+  imprimirIndividuo(resultado, ecuacion);
+
+  Serial.print(F("OPTIMO TEORICO X: "));
+
+  Serial.println(obtenerOptimoX(ecuacion), 4);
+
+  Serial.print(F("MEJOR X CODIFICABLE: "));
+
+  Serial.println(obtenerMejorXCodificable(ecuacion), 4);
+}
+
+//=========================================================
+// IMPRIMIR RESULTADO COMPARATIVO
+//=========================================================
+
+void imprimirResumen(
+  const char* nombre,
+  Individuo individuo,
+  byte ecuacion
+) {
+
+  Serial.println();
+
+  Serial.println(nombre);
+
+  Serial.print(F("X encontrada: "));
+
+  Serial.println(individuo.x, 4);
+
+  Serial.print(F("Aptitud: "));
+
+  Serial.println(individuo.aptitud, 4);
+
+  Serial.print(F("Error: "));
+
+  Serial.println(
+    calcularError(individuo.x, ecuacion),
+    4
+  );
+
+  Serial.print(F("Brecha porcentual: "));
+
+  Serial.println(
+    calcularBrecha(individuo.aptitud, ecuacion),
+    6
+  );
+}
+
+//=========================================================
+// COMPARACION FINAL
+//=========================================================
+
+//=========================================================
+// EVALUAR MEJOR EQUILIBRIO
+//=========================================================
+
+void evaluarResultadoIntegral(
+    Individuo individuo,
+    const char* metodo,
+    byte ecuacion)
+{
+  float errorVelocista =
+      fabs(
+        individuo.x -
+        obtenerOptimoX(ECUACION_1)
+      );
+
+  float errorProgramador =
+      fabs(
+        individuo.x -
+        obtenerOptimoX(ECUACION_2)
+      );
+
+  float brechaCompuesta =
+      errorVelocista +
+      errorProgramador;
+
+  if (brechaCompuesta <
+      mejorIntegral.brechaCompuesta)
+  {
+      mejorIntegral.individuo =
+          individuo;
+
+      mejorIntegral.metodo =
+          metodo;
+
+      mejorIntegral.ecuacion =
+          ecuacion;
+
+      mejorIntegral.errorVelocista =
+          errorVelocista;
+
+      mejorIntegral.errorProgramador =
+          errorProgramador;
+
+      mejorIntegral.brechaCompuesta =
+          brechaCompuesta;
+  }
+}
+
+void compararResultados() {
+
+  Serial.println();
+
+  Serial.println(F("================================================="));
+
+  Serial.println(F("COMPARACION GENERAL DE RESULTADOS"));
+
+  Serial.println(F("================================================="));
+
+    mejorIntegral.brechaCompuesta =
+      999999.0;
+
+  // Resultados:
+  // 0 = Ecuacion 1 - Elite
+  // 1 = Ecuacion 1 - Aleatorio
+  // 2 = Ecuacion 2 - Elite
+  // 3 = Ecuacion 2 - Aleatorio
+
+  imprimirResumen(
+    "MEJOR VELOCISTA - METODO ELITE",
+    resultados[0],
+    ECUACION_1
+  );
+
+  imprimirResumen(
+    "MEJOR VELOCISTA - METODO ALEATORIO",
+    resultados[1],
+    ECUACION_1
+  );
+
+  imprimirResumen(
+    "MEJOR PROGRAMADOR - METODO ELITE",
+    resultados[2],
+    ECUACION_2
+  );
+
+  imprimirResumen(
+    "MEJOR PROGRAMADOR - METODO ALEATORIO",
+    resultados[3],
+    ECUACION_2
+  );
+
+  //===============================================
+  // MEJOR METODO PARA CADA ECUACION
+  //===============================================
+
+  Individuo mejorEcuacion1 = resultados[0];
+
+  const char* metodoEcuacion1 = "ELITE";
+
+  if (resultados[1].aptitud >
+      mejorEcuacion1.aptitud) {
+
+    mejorEcuacion1 = resultados[1];
+
+    metodoEcuacion1 = "ALEATORIO";
+  }
+
+  Individuo mejorEcuacion2 = resultados[2];
+
+  const char* metodoEcuacion2 = "ELITE";
+
+  if (resultados[3].aptitud >
+      mejorEcuacion2.aptitud) {
+
+    mejorEcuacion2 = resultados[3];
+
+    metodoEcuacion2 = "ALEATORIO";
+  }
+
+  evaluarResultadoIntegral(
+      resultados[0],
+      "ELITE",
+      ECUACION_1);
+
+  evaluarResultadoIntegral(
+      resultados[1],
+      "ALEATORIO",
+      ECUACION_1);
+
+  evaluarResultadoIntegral(
+      resultados[2],
+      "ELITE",
+      ECUACION_2);
+
+  evaluarResultadoIntegral(
+      resultados[3],
+      "ALEATORIO",
+      ECUACION_2);
+
+  float brecha1 =
+    calcularBrecha(
+      mejorEcuacion1.aptitud,
+      ECUACION_1
+    );
+
+  float brecha2 =
+    calcularBrecha(
+      mejorEcuacion2.aptitud,
+      ECUACION_2
+    );
+
+  Serial.println();
+
+  Serial.println(F("================================================="));
+
+  Serial.println(F("MEJOR RESULTADO POR ECUACION"));
+
+  Serial.println(F("================================================="));
+
+  Serial.println();
+
+  Serial.println(F("MEJOR VELOCISTA"));
+
+  Serial.print(F("Metodo ganador: "));
+
+  Serial.println(metodoEcuacion1);
+
+  imprimirIndividuo(mejorEcuacion1, ECUACION_1);
+
+  Serial.println();
+
+  Serial.println(F("MEJOR PROGRAMADOR"));
+
+  Serial.print(F("Metodo ganador: "));
+
+  Serial.println(metodoEcuacion2);
+
+  imprimirIndividuo(mejorEcuacion2, ECUACION_2);
+
+  //===============================================
+  // GANADOR GLOBAL NORMALIZADO
+  //===============================================
+
+  Serial.println();
+
+    Serial.println(F("================================================="));
+    Serial.println(F("MEJOR RESULTADO ENTRE LAS DOS ECUACIONES"));
+    Serial.println(F("================================================="));
+
+    Serial.println();
+    Serial.println(F("ANALISIS DE EQUILIBRIO"));
+    Serial.println();
+
+    Serial.print(F("Metodo: "));
+    Serial.println(
+        mejorIntegral.metodo
+    );
+
+    if(mejorIntegral.ecuacion ==
+      ECUACION_1)
+    {
+        Serial.println(
+          F("Origen: Velocista")
+        );
+    }
+    else
+    {
+        Serial.println(
+          F("Origen: Programador")
+        );
+    }
+
+    Serial.println();
+
+    Serial.print(F("Cromosoma : "));
+    imprimirCromosoma(
+        mejorIntegral.individuo.genes
+    );
+    Serial.println();
+
+    Serial.print(F("X / Edad : "));
+    Serial.println(
+        mejorIntegral.individuo.x,
+        4
+    );
+
+    Serial.print(F("Aptitud : "));
+    Serial.println(
+        mejorIntegral.individuo.aptitud,
+        4
+    );
+
+    Serial.println();
+
+    Serial.print(F("Error Velocista : "));
+    Serial.println(
+        mejorIntegral.errorVelocista,
+        4
+    );
+
+    Serial.print(F("Error Programador : "));
+    Serial.println(
+        mejorIntegral.errorProgramador,
+        4
+    );
+
+    Serial.print(F("Brecha Compuesta : "));
+    Serial.println(
+        mejorIntegral.brechaCompuesta,
+        4
+    );
+
+    Serial.println();
+
+    Serial.println(
+        F("ESTE INDIVIDUO PRESENTA EL"));
+    Serial.println(
+        F("MEJOR EQUILIBRIO ENTRE"));
+    Serial.println(
+        F("VELOCIDAD Y PROGRAMACION"));
+
+    Serial.println();
+
+    Serial.println(F("================================================="));
+    Serial.println(F("FIN DE LA COMPARACION"));
+    Serial.println(F("================================================="));
+
+  Serial.println(F("================================================="));
+}
+
+//=========================================================
+// SETUP
+//=========================================================
+
+void setup() {
+
+  Serial.begin(9600);
+
+  // Obtener semilla inicial
+
+  unsigned long semillaBase =
+    ((unsigned long)analogRead(A0) << 16) ^ micros();
+
+  if (semillaBase == 0) {
+    semillaBase = 1;
+  }
+
+  semillaEvolucion =
+    semillaBase ^ 0x5A5A5A5AUL;
+
+  if (semillaEvolucion == 0) {
+    semillaEvolucion = 1;
+  }
+
+  randomSeed(semillaBase);
+
+  Serial.println();
+
+  Serial.println(F("==============================================="));
+
+  Serial.println(F("ALGORITMO GENETICO UNIFICADO"));
+
+  Serial.println(F("COMPARACION DE DOS ECUACIONES"));
+
+  Serial.println(F("ELITE vs ALEATORIO"));
+
+  Serial.println(F("==============================================="));
+
+  Serial.println();
+
+  Serial.println(F("Numero maximo de generaciones:"));
+
+  while (!Serial.available()) {
+    // Esperar entrada
+  }
+
+  generacionesMax = Serial.parseInt();
+
+  while (Serial.available()) {
+    Serial.read();
+  }
+
+  if (generacionesMax <= 0) {
+    generacionesMax = 30;
+  }
+
+  //===============================================
+  // GENERAR UNA SOLA POBLACION INICIAL
+  //===============================================
+
+  Serial.println();
+
+  Serial.println(F("==============================================="));
+
+  Serial.println(F("POBLACION INICIAL COMPARTIDA"));
+
+  Serial.println(F("==============================================="));
+
+  for (int i = 0; i < POBLACION; i++) {
+
+    poblacionInicial[i] =
+      (uint8_t)random(256);
+
+    Serial.print(i + 1);
+
+    Serial.print(F(") "));
+
+    imprimirCromosoma(poblacionInicial[i]);
+
+    Serial.print(F("  X="));
+
+    Serial.println(
+      convertirDecimal(poblacionInicial[i]),
+      4
+    );
+  }
+
+  //===============================================
+  // EXPERIMENTO 1
+  // ECUACION 1 - ELITE
+  //===============================================
+
+  ejecutarExperimento(
+    ECUACION_1,
+    true,
+    semillaEvolucion,
+    resultados[0]
+  );
+
+  //===============================================
+  // EXPERIMENTO 2
+  // ECUACION 1 - ALEATORIO
+  //===============================================
+
+  ejecutarExperimento(
+    ECUACION_1,
+    false,
+    semillaEvolucion,
+    resultados[1]
+  );
+
+  //===============================================
+  // EXPERIMENTO 3
+  // ECUACION 2 - ELITE
+  //===============================================
+
+  ejecutarExperimento(
+    ECUACION_2,
+    true,
+    semillaEvolucion,
+    resultados[2]
+  );
+
+  //===============================================
+  // EXPERIMENTO 4
+  // ECUACION 2 - ALEATORIO
+  //===============================================
+
+  ejecutarExperimento(
+    ECUACION_2,
+    false,
+    semillaEvolucion,
+    resultados[3]
+  );
+
+  //===============================================
+  // COMPARACION FINAL
+  //===============================================
+
+  compararResultados();
+}
+
+//=========================================================
+// LOOP
+//=========================================================
+
+void loop() {
+
+}
