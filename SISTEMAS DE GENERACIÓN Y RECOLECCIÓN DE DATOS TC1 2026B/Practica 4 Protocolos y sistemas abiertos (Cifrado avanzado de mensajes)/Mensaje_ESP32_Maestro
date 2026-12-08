@@ -1,0 +1,146 @@
+#include <Wire.h>
+
+#define SDA_PIN 21
+#define SCL_PIN 22
+
+#define ARDUINO_ADDR 8
+
+const uint8_t MAX_MENSAJE = 22;
+const uint8_t MAX_RESPUESTA = 32;
+
+char mensaje[MAX_MENSAJE + 1];
+uint8_t indice = 0;
+
+bool descartando = false;
+
+void setup()
+{
+  Serial.begin(115200);
+
+  Wire.begin(SDA_PIN, SCL_PIN);
+
+  Serial.println();
+  Serial.println("================================");
+  Serial.println("ESP32 MASTER I2C");
+  Serial.println("================================");
+  Serial.println("Escribe un mensaje:");
+}
+
+void loop()
+{
+  while (Serial.available())
+  {
+    char c = Serial.read();
+
+    if (c == '\n' || c == '\r')
+    {
+      procesarMensaje();
+    }
+    else if (c >= 32)
+    {
+      if (!descartando)
+      {
+        if (indice < MAX_MENSAJE)
+        {
+          mensaje[indice++] = c;
+          mensaje[indice] = '\0';
+        }
+        else
+        {
+          descartando = true;
+        }
+      }
+    }
+  }
+}
+
+void procesarMensaje()
+{
+  if (descartando)
+  {
+    Serial.println("Mensaje demasiado largo");
+
+    reiniciarBuffer();
+    return;
+  }
+
+  if (indice == 0)
+    return;
+
+  enviarMensaje(
+    mensaje,
+    indice
+  );
+
+  reiniciarBuffer();
+}
+
+void enviarMensaje(
+    const char* texto,
+    uint8_t longitud)
+{
+  Wire.beginTransmission(
+      ARDUINO_ADDR);
+
+  Wire.write(
+      (const uint8_t*)texto,
+      longitud);
+
+  byte error =
+      Wire.endTransmission();
+
+  if (error != 0)
+  {
+    Serial.print(
+        "Error I2C: ");
+
+    Serial.println(error);
+
+    return;
+  }
+
+  Serial.print(
+      "Enviado -> ");
+
+  Serial.println(texto);
+
+  solicitarRespuesta();
+}
+
+void solicitarRespuesta()
+{
+  char respuesta[
+      MAX_RESPUESTA + 1];
+
+  uint8_t idx = 0;
+
+  Wire.requestFrom(
+      ARDUINO_ADDR,
+      MAX_RESPUESTA);
+
+  while (Wire.available())
+  {
+    respuesta[idx++] =
+        Wire.read();
+
+    if (idx >= MAX_RESPUESTA)
+      break;
+  }
+
+  respuesta[idx] = '\0';
+
+  Serial.print(
+      "Arduino -> ");
+
+  Serial.println(
+      respuesta);
+}
+
+void reiniciarBuffer()
+{
+  indice = 0;
+
+  mensaje[0] = '\0';
+
+  descartando = false;
+}
