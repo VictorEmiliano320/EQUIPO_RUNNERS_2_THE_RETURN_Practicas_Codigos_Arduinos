@@ -1,0 +1,96 @@
+// ===== CONFIGURACION =====
+const char CLAVE[] = "0x5A";
+const int  LARGO_CLAVE = sizeof(CLAVE) - 1;
+const int  MAX_MSG = 64;
+
+char mensaje[MAX_MSG];
+int  indice = 0;
+
+void setup() {
+  Serial.begin(9600);
+  Serial.println("=== CIFRADOR XOR DE MENSAJES ===");
+  Serial.print("Clave: ");
+  Serial.println(CLAVE);
+  Serial.print("Ingresa un mensaje (max ");
+  Serial.print(MAX_MSG - 1);
+  Serial.println(" caracteres) y presiona Enter:");
+}
+
+void loop() {
+  while (Serial.available() > 0) {
+    char c = Serial.read();
+
+    if (c == '\n' || c == '\r') {
+      if (indice > 0) {
+        mensaje[indice] = '\0';
+        cifrarMensaje(mensaje, indice);
+        indice = 0;
+      }
+      return;
+    }
+
+    if (indice < MAX_MSG - 1) {
+      mensaje[indice++] = c;
+    } else {
+      Serial.println("Mensaje demasiado largo, se ignora el resto.");
+    }
+  }
+}
+
+void cifrarMensaje(char *msg, int len) {
+  Serial.println("--------------------------------");
+  Serial.print("Mensaje original: ");
+  Serial.println(msg);
+  Serial.print("Longitud: ");
+  Serial.println(len);
+
+  Serial.print("ASCII original:   ");
+  for (int i = 0; i < len; i++) {
+    Serial.print((int)(byte)msg[i]);
+    Serial.print(" ");
+  }
+  Serial.println();
+
+  Serial.print("Bits originales:  ");
+  for (int i = 0; i < len; i++) {
+    imprimirBinario((byte)msg[i]);
+    Serial.print(" ");
+  }
+  Serial.println();
+
+  // ---- Cifrado ----
+  Serial.print("Bits cifrados:    ");
+  for (int i = 0; i < len; i++) {
+    byte cifrado = (byte)msg[i] ^ (byte)CLAVE[i % LARGO_CLAVE];
+    imprimirBinario(cifrado);
+    Serial.print(" ");
+  }
+  Serial.println();
+
+  // ---- Salida en HEX ----
+  Serial.print("Mensaje cifrado (HEX): ");
+  for (int i = 0; i < len; i++) {
+    byte cifrado = (byte)msg[i] ^ (byte)CLAVE[i % LARGO_CLAVE];
+    if (cifrado < 0x10) Serial.print("0");
+    Serial.print(cifrado, HEX);
+    Serial.print(" ");
+  }
+  Serial.println();
+
+  // ===== NUEVO: ver el cifrado como LETRAS (crudo) =====
+  Serial.print("Mensaje cifrado (como letras, CRUDO): ");
+  for (int i = 0; i < len; i++) {
+    byte cifrado = (byte)msg[i] ^ (byte)CLAVE[i % LARGO_CLAVE];
+    Serial.write(cifrado);   // escribe el byte tal cual (como caracter)
+  }
+  Serial.println();
+
+  Serial.println("--------------------------------");
+  Serial.println("Copia la linea HEX para descifrarla.");
+}
+
+void imprimirBinario(byte valor) {
+  for (int i = 7; i >= 0; i--) {
+    Serial.print((valor >> i) & 1);
+  }
+}
