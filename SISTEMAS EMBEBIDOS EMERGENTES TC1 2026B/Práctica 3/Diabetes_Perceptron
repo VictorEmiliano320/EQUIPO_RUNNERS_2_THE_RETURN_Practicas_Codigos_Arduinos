@@ -1,0 +1,230 @@
+// ============================================================
+// Neurona física con entrada por Serial + diagnóstico por botones
+// ============================================================
+// Botón 1 (pin 2) -> IMC alto  (imprime IMC al presionar solo)
+// Botón 2 (pin 3) -> Glucosa alta (imprime Glucosa al presionar solo)
+// Ambos botones   -> Diagnóstico + LED + limpieza de variables
+//
+// Serial: escribe "imc 32.5" o "glu 155" para cargar valores
+//         escribe "reset" para limpiar todo manualmente
+//         escribe "estado" para ver valores actuales
+// ============================================================
+
+const int botonIMC = 2;
+const int botonGLU = 3;
+const int ledDiab  = 13;
+const int ledNoDiab= 12;
+
+// === Pesos obtenidos del perceptrón entrenado ===
+// (Reemplaza con los tuyos si varían)
+const float pesoIMC = 0.012343;
+const float pesoGLU = 0.008836;
+const float bias    = -0.010000;  // ajustado para que solo ambos botones activen
+
+// === Umbrales de binarización (mismos del entrenamiento) ===
+const float UMBRAL_IMC = 27.0;
+const float UMBRAL_GLU = 130.0;
+
+// === Variables de estado ===
+float valorIMC = 0.0;
+float valorGLU = 0.0;
+bool  imcCargado = false;
+bool  gluCargado = false;
+
+// === Para detectar flanco (evitar repetición mientras se mantiene presionado) ===
+bool botonIMCPrev = false;
+bool botonGLUPrev = false;
+unsigned long ultimoDiagnostico = 0;
+const unsigned long DEBOUNCE_MS = 300;
+
+String bufferSerial = "";
+
+// ============================================================
+void setup() {
+  pinMode(botonIMC, INPUT);
+  pinMode(botonGLU, INPUT);
+  pinMode(ledDiab, OUTPUT);
+  pinMode(ledNoDiab, OUTPUT);
+
+  digitalWrite(ledDiab, LOW);
+  digitalWrite(ledNoDiab, LOW);
+
+  Serial.begin(9600);
+  while (!Serial) { ; }
+
+  Serial.println(F("=== Neurona de diagnostico de diabetes ==="));
+  Serial.println(F("Comandos:"));
+  Serial.println(F("  imc <valor>   -> carga IMC"));
+  Serial.println(F("  glu <valor>   -> carga Glucosa"));
+  Serial.println(F("  estado        -> muestra valores actuales"));
+  Serial.println(F("  reset         -> limpia valores"));
+  Serial.println(F("Boton 1 -> imprime IMC   |   Boton 2 -> imprime Glucosa"));
+  Serial.println(F("Boton 1+2 juntos -> diagnostico"));
+  Serial.println();
+}
+
+// ============================================================
+void loop() {
+  leerSerial();
+  leerBotones();
+}
+
+// ============================================================
+// Lee comandos por Monitor Serie
+// ============================================================
+void leerSerial() {
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == '\n' || c == '\r') {
+      if (bufferSerial.length() > 0) {
+        procesarComando(bufferSerial);
+        bufferSerial = "";
+      }
+    } else {
+      bufferSerial += c;
+    }
+  }
+}
+
+void procesarComando(String cmd) {
+  cmd.trim();
+  cmd.toLowerCase();
+
+  if (cmd.startsWith("imc")) {
+    float v = cmd.substring(3).toFloat();
+    if (v > 0) {
+      valorIMC = v;
+      imcCargado = true;
+      Serial.print(F(">> IMC cargado: ")); Serial.println(v, 2);
+    } else {
+      Serial.println(F(">> Valor de IMC invalido"));
+    }
+  }
+  else if (cmd.startsWith("glu")) {
+    float v = cmd.substring(3).toFloat();
+    if (v > 0) {
+      valorGLU = v;
+      gluCargado = true;
+      Serial.print(F(">> Glucosa cargada: ")); Serial.println(v, 2);
+    } else {
+      Serial.println(F(">> Valor de Glucosa invalido"));
+    }
+  }
+  else if (cmd == "reset") {
+    limpiarValores();
+    Serial.println(F(">> Valores limpiados"));
+  }
+  else if (cmd == "estado") {
+    mostrarEstado();
+  }
+  else {
+    Serial.println(F(">> Comando no reconocido"));
+  }
+}
+
+void mostrarEstado() {
+  Serial.print(F("   IMC     = "));
+  if (imcCargado) Serial.println(valorIMC, 2);
+  else            Serial.println(F("(sin cargar)"));
+
+  Serial.print(F("   Glucosa = "));
+  if (gluCargado) Serial.println(valorGLU, 2);
+  else            Serial.println(F("(sin cargar)"));
+}
+
+// ============================================================
+// Lee botones con detección de flanco y doble pulsación
+// ============================================================
+void leerBotones() {
+  bool b1 = digitalRead(botonIMC) == HIGH;
+  bool b2 = digitalRead(botonGLU) == HIGH;
+
+  unsigned long ahora = millis();
+  if (ahora - ultimoDiagnostico < DEBOUNCE_MS) {
+    // Refrescamos estados previos y salimos para no repetir
+    botonIMCPrev = b1;
+    botonGLUPrev = b2;
+    return;
+  }
+
+  // Caso 1: AMBOS presionados (flanco de al menos uno)
+  if (b1 && b2 && !(botonIMCPrev && botonGLUPrev)) {
+    diagnosticar();
+    ultimoDiagnostico = ahora;
+    botonIMCPrev = b1;
+    botonGLUPrev = b2;
+    return;
+  }
+
+  // Caso 2: solo botón 1 (flanco de subida)
+  if (b1 && !botonIMCPrev && !b2) {
+    Serial.print(F(">> Boton IMC presionado -> IMC = "));
+    if (imcCargado) Serial.println(valorIMC, 2);
+    else            Serial.println(F("(sin cargar)"));
+    ultimoDiagnostico = ahora;
+  }
+
+  // Caso 3: solo botón 2 (flanco de subida)
+  if (b2 && !botonGLUPrev && !b1) {
+    Serial.print(F(">> Boton Glucosa presionado -> Glucosa = "));
+    if (gluCargado) Serial.println(valorGLU, 2);
+    else            Serial.println(F("(sin cargar)"));
+    ultimoDiagnostico = ahora;
+  }
+
+  botonIMCPrev = b1;
+  botonGLUPrev = b2;
+}
+
+// ============================================================
+// Diagnóstico: convierte valores reales a binario, aplica pesos
+// ============================================================
+void diagnosticar() {
+  Serial.println();
+  Serial.println(F("======= DIAGNOSTICO ======="));
+
+  if (!imcCargado || !gluCargado) {
+    Serial.println(F(">> Faltan valores. Usa 'imc <v>' y 'glu <v>' primero."));
+    digitalWrite(ledDiab, LOW);
+    digitalWrite(ledNoDiab, LOW);
+    return;
+  }
+
+  // Binarizar según umbrales (como en el entrenamiento)
+  int x1 = (valorIMC > UMBRAL_IMC) ? 1 : 0;
+  int x2 = (valorGLU > UMBRAL_GLU) ? 1 : 0;
+
+  float suma = x1 * pesoIMC + x2 * pesoGLU + bias;
+  int salida = (suma >= 0) ? 1 : 0;
+
+  Serial.print(F("IMC      = ")); Serial.print(valorIMC, 2);
+  Serial.print(F("  (binario: ")); Serial.print(x1); Serial.println(F(")"));
+  Serial.print(F("Glucosa  = ")); Serial.print(valorGLU, 2);
+  Serial.print(F("  (binario: ")); Serial.print(x2); Serial.println(F(")"));
+  Serial.print(F("Suma ponderada = ")); Serial.println(suma, 3);
+
+  if (salida == 1) {
+    Serial.println(F(">> RESULTADO: DIABETES"));
+    digitalWrite(ledDiab, HIGH);
+    digitalWrite(ledNoDiab, LOW);
+  } else {
+    Serial.println(F(">> RESULTADO: NO DIABETES"));
+    digitalWrite(ledDiab, LOW);
+    digitalWrite(ledNoDiab, HIGH);
+  }
+  Serial.println(F("==========================="));
+  Serial.println();
+
+  // Limpiar valores para permitir nueva entrada
+  limpiarValores();
+  Serial.println(F(">> Valores limpiados. Listo para nueva entrada."));
+  Serial.println();
+}
+
+// ============================================================
+void limpiarValores() {
+  valorIMC = 0.0;
+  valorGLU = 0.0;
+  imcCargado = false;
+  gluCargado = false;
+}
