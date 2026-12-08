@@ -1,0 +1,596 @@
+/*
+====================================================
+ALGORITMO GENETICO
+COMPARACION:
+ELITE vs ALEATORIO
+Arduino UNO
+====================================================
+
+f(x)= -x^4 +84x^3 -2628x^2 +35336x
+
+====================================================
+*/
+
+#include <math.h>
+
+#define POBLACION 10
+#define ELITE 4
+
+#define ENTEROS 6
+#define DECIMALES 2
+
+float TASA_MUTACION = 15.0;
+float UMBRAL_CONVERGENCIA = 0.01;
+
+struct Individuo {
+  String cromosoma;
+  float x;
+  float aptitud;
+};
+
+//====================================================
+// POBLACIONES
+//====================================================
+
+Individuo elite[POBLACION];
+Individuo eliteNueva[POBLACION];
+
+Individuo aleatorio[POBLACION];
+Individuo aleatorioNueva[POBLACION];
+
+int generacionesMax = 30;
+
+//====================================================
+// FORMATO DE MILES
+//====================================================
+
+String formatoMiles(float numero) {
+
+  bool negativo = false;
+
+  if (numero < 0) {
+    negativo = true;
+    numero = fabs(numero);
+  }
+
+  // Redondear a dos decimales
+  long centesimas = (long)(numero * 100.0 + 0.5);
+
+  long entero = centesimas / 100;
+  int decimales = centesimas % 100;
+
+  String txt = String(entero);
+  String resultado = "";
+
+  int contador = 0;
+
+  for (int i = txt.length() - 1; i >= 0; i--) {
+
+    resultado = txt[i] + resultado;
+
+    contador++;
+
+    if (contador == 3 && i > 0) {
+      resultado = "," + resultado;
+      contador = 0;
+    }
+  }
+
+  if (decimales < 10) {
+    resultado += ".0" + String(decimales);
+  } else {
+    resultado += "." + String(decimales);
+  }
+
+  if (negativo) {
+    resultado = "-" + resultado;
+  }
+
+  return resultado;
+}
+
+//====================================================
+// BINARIO -> DECIMAL
+//====================================================
+
+float binarioADecimal(String binario) {
+
+  int punto = binario.indexOf('.');
+
+  if (punto < 0) {
+    return 0;
+  }
+
+  String entero = binario.substring(0, punto);
+  String decimal = binario.substring(punto + 1);
+
+  float valor = 0;
+
+  // Parte entera
+  for (int i = 0; i < entero.length(); i++) {
+
+    valor = valor * 2;
+
+    if (entero[i] == '1') {
+      valor += 1;
+    }
+  }
+
+  // Parte decimal
+  float peso = 0.5;
+
+  for (int i = 0; i < decimal.length(); i++) {
+
+    if (decimal[i] == '1') {
+      valor += peso;
+    }
+
+    peso /= 2.0;
+  }
+
+  return valor;
+}
+
+//====================================================
+// FITNESS
+//====================================================
+
+float fitness(float x) {
+
+  float x2 = x * x;
+  float x3 = x2 * x;
+  float x4 = x3 * x;
+
+  return -x4
+         + 84 * x3
+         - 2628 * x2
+         + 35336 * x;
+}
+
+//====================================================
+// EVALUAR POBLACION
+//====================================================
+
+void evaluar(Individuo poblacion[]) {
+
+  for (int i = 0; i < POBLACION; i++) {
+
+    poblacion[i].x =
+      binarioADecimal(poblacion[i].cromosoma);
+
+    poblacion[i].aptitud =
+      fitness(poblacion[i].x);
+  }
+}
+
+//====================================================
+// ORDENAR POBLACION
+//====================================================
+
+void ordenar(Individuo poblacion[]) {
+
+  for (int i = 0; i < POBLACION - 1; i++) {
+
+    for (int j = i + 1; j < POBLACION; j++) {
+
+      if (poblacion[j].aptitud >
+          poblacion[i].aptitud) {
+
+        Individuo temp = poblacion[i];
+
+        poblacion[i] = poblacion[j];
+
+        poblacion[j] = temp;
+      }
+    }
+  }
+}
+
+//====================================================
+// CROMOSOMA ALEATORIO
+//====================================================
+
+String cromosomaAleatorio() {
+
+  String c = "";
+
+  for (int i = 0; i < ENTEROS; i++) {
+    c += String(random(2));
+  }
+
+  c += ".";
+
+  for (int i = 0; i < DECIMALES; i++) {
+    c += String(random(2));
+  }
+
+  return c;
+}
+
+//====================================================
+// CRUCE
+//====================================================
+
+String cruzar(String padre1, String padre2) {
+
+  String hijo = "";
+
+  int bitsTotales = ENTEROS + DECIMALES;
+
+  int puntoCruce = random(1, bitsTotales);
+
+  int contador = 0;
+
+  for (int i = 0; i < padre1.length(); i++) {
+
+    if (padre1[i] == '.') {
+
+      hijo += '.';
+
+      continue;
+    }
+
+    if (contador < puntoCruce) {
+      hijo += padre1[i];
+    } else {
+      hijo += padre2[i];
+    }
+
+    contador++;
+  }
+
+  return hijo;
+}
+
+//====================================================
+// MUTACION
+//====================================================
+
+void mutar(String &crom) {
+
+  for (int i = 0; i < crom.length(); i++) {
+
+    if (crom[i] == '.') {
+      continue;
+    }
+
+    // Probabilidad de mutacion del 15%
+    if (random(100) < TASA_MUTACION) {
+
+      if (crom[i] == '0') {
+        crom[i] = '1';
+      } else {
+        crom[i] = '0';
+      }
+    }
+  }
+}
+
+//====================================================
+// EVOLUCION ELITE
+//====================================================
+
+void evolucionElite() {
+
+  // La poblacion ya debe estar evaluada y ordenada
+  ordenar(elite);
+
+  // Conservar los mejores individuos
+  for (int i = 0; i < ELITE; i++) {
+
+    eliteNueva[i] = elite[i];
+  }
+
+  // Generar nuevos individuos
+  for (int i = ELITE; i < POBLACION; i++) {
+
+    int p1 = random(ELITE);
+    int p2 = random(ELITE);
+
+    eliteNueva[i].cromosoma =
+      cruzar(
+        elite[p1].cromosoma,
+        elite[p2].cromosoma
+      );
+
+    mutar(eliteNueva[i].cromosoma);
+  }
+
+  // Actualizar poblacion
+  for (int i = 0; i < POBLACION; i++) {
+
+    elite[i] = eliteNueva[i];
+  }
+}
+
+//====================================================
+// EVOLUCION ALEATORIA
+//====================================================
+
+void evolucionAleatoria() {
+
+  for (int i = 0; i < POBLACION; i++) {
+
+    int p1 = random(POBLACION);
+    int p2 = random(POBLACION);
+
+    aleatorioNueva[i].cromosoma =
+      cruzar(
+        aleatorio[p1].cromosoma,
+        aleatorio[p2].cromosoma
+      );
+
+    mutar(aleatorioNueva[i].cromosoma);
+  }
+
+  // Actualizar poblacion
+  for (int i = 0; i < POBLACION; i++) {
+
+    aleatorio[i] = aleatorioNueva[i];
+  }
+}
+
+//====================================================
+// CALCULAR CAMBIO PORCENTUAL
+//====================================================
+
+float calcularCambio(float actual, float anterior) {
+
+  if (fabs(anterior) < 0.0001) {
+
+    if (fabs(actual) < 0.0001) {
+      return 0;
+    }
+
+    return 100;
+  }
+
+  return fabs((actual - anterior) / anterior) * 100.0;
+}
+
+//====================================================
+// IMPRESION DE COMPARACION
+//====================================================
+
+void imprimirComparacion(int gen) {
+
+  Serial.println();
+
+  Serial.println("=================================================");
+
+  Serial.print("GENERACION ");
+  Serial.println(gen);
+
+  Serial.println("=================================================");
+
+  ordenar(elite);
+  ordenar(aleatorio);
+
+  Serial.println();
+  Serial.println("--------------- ELITE ----------------");
+
+  for (int i = 0; i < 5; i++) {
+
+    Serial.print(i + 1);
+    Serial.print(") ");
+
+    Serial.print(elite[i].cromosoma);
+
+    Serial.print(" -> ");
+
+    Serial.println(
+      formatoMiles(elite[i].aptitud)
+    );
+  }
+
+  Serial.println();
+
+  Serial.println("------------- ALEATORIO --------------");
+
+  for (int i = 0; i < 5; i++) {
+
+    Serial.print(i + 1);
+    Serial.print(") ");
+
+    Serial.print(aleatorio[i].cromosoma);
+
+    Serial.print(" -> ");
+
+    Serial.println(
+      formatoMiles(aleatorio[i].aptitud)
+    );
+  }
+
+  Serial.println();
+
+  Serial.print("MEJOR ELITE     : ");
+
+  Serial.println(
+    formatoMiles(elite[0].aptitud)
+  );
+
+  Serial.print("MEJOR ALEATORIO : ");
+
+  Serial.println(
+    formatoMiles(aleatorio[0].aptitud)
+  );
+}
+
+//====================================================
+// SETUP
+//====================================================
+
+void setup() {
+
+  Serial.begin(9600);
+
+  randomSeed(analogRead(A0));
+
+  Serial.println();
+
+  Serial.println("================================");
+  Serial.println("ALGORITMO GENETICO");
+  Serial.println("ELITE vs ALEATORIO");
+  Serial.println("================================");
+
+  Serial.println();
+  Serial.println("Numero maximo de generaciones:");
+
+  while (!Serial.available()) {
+    // Esperar entrada del usuario
+  }
+
+  generacionesMax = Serial.parseInt();
+
+  if (generacionesMax <= 0) {
+    generacionesMax = 30;
+  }
+
+  //=========================================
+  // POBLACION INICIAL IDENTICA
+  //=========================================
+
+  for (int i = 0; i < POBLACION; i++) {
+
+    String crom = cromosomaAleatorio();
+
+    elite[i].cromosoma = crom;
+
+    aleatorio[i].cromosoma = crom;
+  }
+
+  float mejorEliteAnterior = 0;
+  float mejorAleatorioAnterior = 0;
+
+  //=========================================
+  // CICLO DE GENERACIONES
+  //=========================================
+
+  for (int gen = 1; gen <= generacionesMax; gen++) {
+
+    // Evaluar ambas poblaciones
+    evaluar(elite);
+    evaluar(aleatorio);
+
+    ordenar(elite);
+    ordenar(aleatorio);
+
+    // Mostrar resultados de la generacion actual
+    imprimirComparacion(gen);
+
+    float mejorElite = elite[0].aptitud;
+
+    float mejorAleatorio = aleatorio[0].aptitud;
+
+    //=========================================
+    // DETECCION DE CONVERGENCIA
+    //=========================================
+
+    if (gen > 20) {
+
+      float cambioElite =
+        calcularCambio(
+          mejorElite,
+          mejorEliteAnterior
+        );
+
+      float cambioAleatorio =
+        calcularCambio(
+          mejorAleatorio,
+          mejorAleatorioAnterior
+        );
+
+      if (cambioElite < UMBRAL_CONVERGENCIA &&
+          cambioAleatorio < UMBRAL_CONVERGENCIA) {
+
+        Serial.println();
+
+        Serial.println("================================");
+        Serial.println("CONVERGENCIA DETECTADA");
+        Serial.println("================================");
+
+        break;
+      }
+    }
+
+    mejorEliteAnterior = mejorElite;
+
+    mejorAleatorioAnterior = mejorAleatorio;
+
+    //=========================================
+    // EVOLUCION
+    // IMPORTANTE: NO EVOLUCIONAR DESPUES
+    // DE LA ULTIMA GENERACION
+    //=========================================
+
+    if (gen < generacionesMax) {
+
+      evolucionElite();
+
+      evolucionAleatoria();
+    }
+  }
+
+  //=========================================
+  // EVALUACION FINAL
+  //=========================================
+
+  // Volver a evaluar para garantizar que
+  // cromosoma, x y aptitud coincidan.
+
+  evaluar(elite);
+  evaluar(aleatorio);
+
+  ordenar(elite);
+  ordenar(aleatorio);
+
+  //=========================================
+  // RESULTADO FINAL
+  //=========================================
+
+  Serial.println();
+
+  Serial.println("========================================");
+  Serial.println("MEJORES INDIVIDUOS FINALES");
+  Serial.println("========================================");
+
+  Serial.println();
+
+  Serial.println("----- METODO ELITE -----");
+
+  Serial.print("Cromosoma binario : ");
+  Serial.println(elite[0].cromosoma);
+
+  Serial.print("Valor decimal     : ");
+  Serial.println(elite[0].x, 4);
+
+  Serial.print("Aptitud           : ");
+  Serial.println(formatoMiles(elite[0].aptitud));
+
+  Serial.println();
+
+  Serial.println("----- METODO ALEATORIO -----");
+
+  Serial.print("Cromosoma binario : ");
+  Serial.println(aleatorio[0].cromosoma);
+
+  Serial.print("Valor decimal     : ");
+  Serial.println(aleatorio[0].x, 4);
+
+  Serial.print("Aptitud           : ");
+  Serial.println(formatoMiles(aleatorio[0].aptitud));
+
+  Serial.println();
+
+  Serial.println("========================================");
+  Serial.println("FIN DEL ALGORITMO");
+  Serial.println("========================================");
+}
+
+//====================================================
+// LOOP
+//====================================================
+
+void loop() {
+
+}
