@@ -1,0 +1,333 @@
+#include <Wire.h>
+#include <BH1750.h>
+#include <WiFi.h>
+#include <ThingSpeak.h>
+#include <WiFiClientSecure.h>
+#include <UniversalTelegramBot.h>
+#include <Firebase_ESP_Client.h>
+// Bluetooth eliminado: #include "BluetoothSerial.h"
+
+// ========== CONFIGURACIÓN DE RED ==========
+const char* ssid = "A35 de Sharon";
+const char* password = "horchataLov3";
+
+// ========== CONFIGURACIÓN THINGSPEAK ==========
+unsigned long myChannelNumber = 3617665;
+const char* myWriteAPIKey = "ZVCZKVQDBVUIPKOX";
+
+// ========== CONFIGURACIÓN TELEGRAM ==========
+#define BOT_TOKEN "9140708878:AAEGP6_QRwHjFfJgtY0Wq9g4G62wPsDkbdo"
+#define CHAT_ID "8586645651"
+
+// ========== CONFIGURACIÓN FIREBASE ==========
+#define API_KEY "AIzaSyDdyyLowzVkz37pYDJHHQRHbepDMkdYv-U"
+#define DATABASE_URL "https://ecohabitat-b6052-default-rtdb.firebaseio.com/"
+
+// ========== OBJETOS GLOBALES ==========
+BH1750 lightMeter;
+WiFiClient client;
+WiFiClientSecure secured_client;
+UniversalTelegramBot bot(BOT_TOKEN, secured_client);
+FirebaseData fbdo;
+FirebaseAuth auth;
+FirebaseConfig config;
+
+// ========== PINES ==========
+const int pinMQ135 = 35;
+const int pinLM35 = 34;
+const int pinRojo = 13;
+const int pinVerde = 12;
+const int pinAzul = 14;
+const int pinRele = 4;
+const int pinTX = 17;
+const int pinRX = 16;
+
+// ========== UMBRALES ==========
+float luxOscuro = 5.0;
+float luxBrillante = 20.0;
+float tempEncenderVentilador = 28.0;
+float tempApagarVentilador = 25.0;
+int mq135UmbralMalo = 350;
+
+// ========== ESTADOS Y TEMPORIZADORES ==========
+bool ventiladorEncendido = false;
+bool ventanaAbierta = false;
+const bool esAnodoComun = false;
+
+unsigned long lastTimeThingSpeak = 0;
+const long intervalThingSpeak = 20000;
+unsigned long lastTimeTelegram = 0;
+const long intervalTelegram = 1000;
+unsigned long lastTimeFirebase = 0;
+const long intervalFirebase = 5000;
+
+// ========== BUFFERS FIJOS ==========
+static char bufEstado[160];
+static char bufComando[4];
+
+void setup() {
+  Serial.begin(115200);
+  
+  // Comunicación con Arduino
+  Serial2.begin(9600, SERIAL_8N1, pinRX, pinTX);
+
+  // Sensores
+  Wire.begin();
+  if (lightMeter.begin(BH1750::CONTINUOUS_HIGH_RES_MODE)) {
+    Serial.println(F("BH1750 OK"));
+  } else {
+    Serial.println(F("Error BH1750"));
+  }
+  analogReadResolution(12);
+
+  // Actuadores
+  ledcAttach(pinRojo, 5000, 8);
+  ledcAttach(pinVerde, 5000, 8);
+  ledcAttach(pinAzul, 5000, 8);
+  setColorLED(0, 0, 0);
+  pinMode(pinRele, OUTPUT);
+  digitalWrite(pinRele, LOW);
+
+  // WiFi
+  Serial.print(F("Conectando a WiFi"));
+  WiFi.begin(ssid, password);
+  while (WiFi.status() != WL_CONNECTED) {
+    delay(500);
+    Serial.print(".");
+  }
+  Serial.println(F("\nWiFi conectado"));
+  Serial.print(F("Dirección IP: "));
+  Serial.println(WiFi.localIP());
+
+  // ThingSpeak
+  ThingSpeak.begin(client);
+
+  // Telegram
+  secured_client.setCACert(TELEGRAM_CERTIFICATE_ROOT);
+  Serial.println(F("Telegram: Certificado configurado."));
+
+  // Firebase
+  config.api_key = API_KEY;
+  config.database_url = DATABASE_URL;
+  
+  // --- INICIO DE LA CORRECCIÓN ---
+  // 1. Intentar autenticación anónima (o con email/password si lo tienes)
+  if (Firebase.signUp(&config, &auth, "", "")) {
+    Serial.println("Firebase: Autenticación anónima OK.");
+  } else {
+    Serial.print("Firebase: Error en autenticación -> ");
+    Serial.println(config.signer.signupError.message.c_str());
+  }
+  
+  // 3. Iniciar Firebase
+  Firebase.begin(&config, &auth);
+  Firebase.reconnectWiFi(true);
+  
+  // 4. ESPERAR a que Firebase esté listo antes de continuar
+  Serial.print("Firebase: Esperando conexión...");
+  unsigned long startTime = millis();
+  while (!Firebase.ready() && millis() - startTime < 10000) { // Espera máx 10s
+    Serial.print(".");
+    delay(500);
+  }
+  if (Firebase.ready()) {
+    Serial.println("\nFirebase: Listo para operar.");
+  } else {
+    Serial.println("\nFirebase: No se pudo conectar (tiempo de espera agotado).");
+  }
+
+  // Tus lecturas de configuración inicial (ahora deberían funcionar)
+  if (Firebase.RTDB.getFloat(&fbdo, "/config/luxOscuro")) luxOscuro = fbdo.floatData();
+  // ... resto de lecturas ...
+
+  Serial.println(F("Firebase: Intentando leer configuración inicial..."));
+  if (Firebase.RTDB.getFloat(&fbdo, "/config/luxOscuro")) {
+    luxOscuro = fbdo.floatData();
+    Serial.println(F("Firebase: luxOscuro leído OK."));
+  } else {
+    Serial.print(F("Firebase: Error al leer luxOscuro -> "));
+    Serial.println(fbdo.errorReason());
+  }
+
+  if (Firebase.RTDB.getFloat(&fbdo, "/config/tempEncender")) {
+    tempEncenderVentilador = fbdo.floatData();
+    Serial.println(F("Firebase: tempEncender leído OK."));
+  } else {
+    Serial.print(F("Firebase: Error al leer tempEncender -> "));
+    Serial.println(fbdo.errorReason());
+  }
+
+  if (Firebase.RTDB.getInt(&fbdo, "/config/mq135UmbralMalo")) {
+    mq135UmbralMalo = fbdo.intData();
+    Serial.println(F("Firebase: mq135UmbralMalo leído OK."));
+  } else {
+    Serial.print(F("Firebase: Error al leer mq135UmbralMalo -> "));
+    Serial.println(fbdo.errorReason());
+  }
+}
+
+void setColorLED(int r, int g, int b) {
+  if (esAnodoComun) { r = 255 - r; g = 255 - g; b = 255 - b; }
+  ledcWrite(pinRojo, r);
+  ledcWrite(pinVerde, g);
+  ledcWrite(pinAzul, b);
+}
+
+inline void enviarComandoArduino(char cmd) {
+  bufComando[0] = cmd;
+  bufComando[1] = '\n';
+  bufComando[2] = '\0';
+  Serial2.print(bufComando);
+  Serial.print(F("Comando enviado a Arduino: "));
+  Serial.println(cmd);
+}
+
+void loop() {
+  // 1. LEER SENSORES
+  float lux = lightMeter.readLightLevel();
+  int valorMQ = analogRead(pinMQ135);
+  int valorLM = analogRead(pinLM35);
+  float voltajeLM = (valorLM / 4095.0) * 3.3;
+  float temperaturaC = (voltajeLM * 2.0) / 0.01;
+
+  // 2. LÓGICA LOCAL
+  if (lux < 0 || lux >= luxBrillante) setColorLED(0, 0, 0);
+  else if (lux <= luxOscuro) setColorLED(255, 200, 100);
+  else {
+    int brillo = map((int)lux, luxOscuro, luxBrillante, 255, 0);
+    brillo = constrain(brillo, 0, 255);
+    setColorLED(brillo, (brillo * 200) / 255, (brillo * 100) / 255);
+  }
+
+  if (temperaturaC >= tempEncenderVentilador && !ventiladorEncendido) {
+    digitalWrite(pinRele, HIGH); ventiladorEncendido = true;
+    Serial.println(F("Ventilador ENCENDIDO por temperatura."));
+  }
+  else if (temperaturaC <= tempApagarVentilador && ventiladorEncendido) {
+    digitalWrite(pinRele, LOW); ventiladorEncendido = false;
+    Serial.println(F("Ventilador APAGADO por temperatura."));
+  }
+
+  if (valorMQ >= mq135UmbralMalo && !ventanaAbierta) {
+    enviarComandoArduino('A'); ventanaAbierta = true;
+    Serial.println(F("Ventana ABIERTA por calidad de aire."));
+  } else if (valorMQ < mq135UmbralMalo && ventanaAbierta) {
+    enviarComandoArduino('C'); ventanaAbierta = false;
+    Serial.println(F("Ventana CERRADA por calidad de aire."));
+  }
+
+  // 3. THINGSPEAK
+  if (millis() - lastTimeThingSpeak > intervalThingSpeak) {
+    ThingSpeak.setField(1, temperaturaC);
+    ThingSpeak.setField(2, lux);
+    ThingSpeak.setField(3, valorMQ);
+    int code = ThingSpeak.writeFields(myChannelNumber, myWriteAPIKey);
+    Serial.print(F("ThingSpeak: ")); Serial.println(code);
+    lastTimeThingSpeak = millis();
+  }
+
+  // ... (resto de tu código del ESP32 igual hasta la sección de Telegram)
+
+  // 4. TELEGRAM
+  if (millis() - lastTimeTelegram > intervalTelegram) {
+    int numNewMessages = bot.getUpdates(bot.last_message_received + 1);
+    if (numNewMessages > 0) {
+      Serial.print(F("Telegram: Nuevos mensajes recibidos: "));
+      Serial.println(numNewMessages);
+    }
+    while (numNewMessages) {
+      for (int i = 0; i < numNewMessages; i++) {
+        String chat_id = String(bot.messages[i].chat_id);
+        String text = bot.messages[i].text;
+
+        Serial.print(F("Telegram: Mensaje de "));
+        Serial.print(chat_id);
+        Serial.print(F(" -> "));
+        Serial.println(text);
+
+        if (chat_id != CHAT_ID) {
+          Serial.println(F("Telegram: Usuario NO autorizado, ignorando."));
+          bot.sendMessage(chat_id, "No autorizado", "");
+          continue;
+        }
+
+        if (text == "/start") {
+          bool ok = bot.sendMessage(chat_id, "Bienvenido a EcoHabitat", "");
+          Serial.print(F("Telegram: Respuesta /start enviada: "));
+          Serial.println(ok ? "OK" : "FALLÓ");
+        } else if (text == "/estado") {
+          snprintf(bufEstado, sizeof(bufEstado),
+                   "Temp: %.1fC\nLuz: %.1f lx\nAire: %d\nVentana: %s",
+                   temperaturaC, lux, valorMQ, ventanaAbierta ? "ABIERTA" : "CERRADA");
+          bool ok = bot.sendMessage(chat_id, bufEstado, "");
+          Serial.print(F("Telegram: Respuesta /estado enviada: "));
+          Serial.println(ok ? "OK" : "FALLÓ");
+        } else if (text == "/ventilador_on") {
+          digitalWrite(pinRele, HIGH); ventiladorEncendido = true;
+          bool ok = bot.sendMessage(chat_id, "Ventilador encendido", "");
+          Serial.print(F("Telegram: Respuesta /ventilador_on enviada: "));
+          Serial.println(ok ? "OK" : "FALLÓ");
+        } else if (text == "/ventilador_off") {
+          digitalWrite(pinRele, LOW); ventiladorEncendido = false;
+          bool ok = bot.sendMessage(chat_id, "Ventilador apagado", "");
+          Serial.print(F("Telegram: Respuesta /ventilador_off enviada: "));
+          Serial.println(ok ? "OK" : "FALLÓ");
+          
+        // ==========================================
+        // NUEVOS COMANDOS PARA LA VENTANA
+        // ==========================================
+        } else if (text == "/ventana_abrir") {
+          if (!ventanaAbierta) {
+            enviarComandoArduino('A'); // Envía 'A' al Arduino
+            ventanaAbierta = true;
+            bot.sendMessage(chat_id, "Ventana abriendo... (90 grados)", "");
+            Serial.println(F("Telegram: Comando /ventana_abrir ejecutado."));
+          } else {
+            bot.sendMessage(chat_id, "La ventana ya está abierta.", "");
+          }
+          
+        } else if (text == "/ventana_cerrar") {
+          if (ventanaAbierta) {
+            enviarComandoArduino('C'); // Envía 'C' al Arduino
+            ventanaAbierta = false;
+            bot.sendMessage(chat_id, "Ventana cerrando... (0 grados)", "");
+            Serial.println(F("Telegram: Comando /ventana_cerrar ejecutado."));
+          } else {
+            bot.sendMessage(chat_id, "La ventana ya está cerrada.", "");
+          }
+        // ==========================================
+        
+        } else {
+          Serial.print(F("Telegram: Comando no reconocido: "));
+          Serial.println(text);
+        }
+      }
+      numNewMessages = bot.getUpdates(bot.last_message_received + 1);
+    }
+    lastTimeTelegram = millis();
+  }
+
+
+  // 5. FIREBASE
+  if (millis() - lastTimeFirebase > intervalFirebase) {
+    bool okTemp = Firebase.RTDB.setFloat(&fbdo, "/estados/temperatura", temperaturaC);
+    bool okLux  = Firebase.RTDB.setFloat(&fbdo, "/estados/lux", lux);
+    bool okAire = Firebase.RTDB.setInt(&fbdo, "/estados/aire", valorMQ);
+    bool okVent = Firebase.RTDB.setBool(&fbdo, "/estados/ventilador", ventiladorEncendido);
+    bool okVentana = Firebase.RTDB.setBool(&fbdo, "/estados/ventana", ventanaAbierta);
+
+    if (okTemp && okLux && okAire && okVent && okVentana) {
+      Serial.println(F("Firebase: Todos los datos actualizados OK."));
+    } else {
+      Serial.println(F("Firebase: Error al actualizar uno o más datos."));
+      if (!okTemp) { Serial.print(F("  - temperatura: ")); Serial.println(fbdo.errorReason()); }
+      if (!okLux)  { Serial.print(F("  - lux: ")); Serial.println(fbdo.errorReason()); }
+      if (!okAire) { Serial.print(F("  - aire: ")); Serial.println(fbdo.errorReason()); }
+      if (!okVent) { Serial.print(F("  - ventilador: ")); Serial.println(fbdo.errorReason()); }
+      if (!okVentana){ Serial.print(F("  - ventana: ")); Serial.println(fbdo.errorReason()); }
+    }
+    lastTimeFirebase = millis();
+  }
+
+  delay(100);
+}
