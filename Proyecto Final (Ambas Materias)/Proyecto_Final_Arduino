@@ -1,0 +1,39 @@
+#include <Servo.h>
+#include <SoftwareSerial.h> // Nueva librería
+
+Servo miServo;
+const int pinServo = 9;
+const int pinRX = 10; // RX virtual para escuchar al ESP32
+const int pinTX = 11; // TX virtual (no lo usamos pero hay que definirlo)
+
+// Creamos el puerto serie virtual
+SoftwareSerial miSerial(pinRX, pinTX); 
+
+void setup() {
+  // Iniciamos el monitor serie para depuración (opcional)
+  Serial.begin(9600); 
+  
+  // Iniciamos el puerto serie virtual a 9600 baudios
+  miSerial.begin(9600); 
+  
+  miServo.attach(pinServo);
+  miServo.write(0); // Ventana cerrada al inicio
+  
+  Serial.println("Arduino listo. Esperando ordenes del ESP32...");
+}
+
+void loop() {
+  // Escuchamos el puerto virtual (pin 10)
+  if (miSerial.available() > 0) {
+    char comando = miSerial.read(); // Leer la letra
+    
+    if (comando == 'A') {
+      miServo.write(270); // Abrir
+      Serial.println("Recibido: A (Abriendo ventana)");
+    } 
+    else if (comando == 'C') {
+      miServo.write(0); // Cerrar
+      Serial.println("Recibido: C (Cerrando ventana)");
+    }
+  }
+}
